@@ -417,7 +417,11 @@ function parseName(raw){
 /* 曜日の指定から就業する曜日を求める：「月〜金」「月・水・金」「土日祝休み」「休日：土・日」など */
 function weekdaySpec(raw){
   const WD="月火水木金土日";
-  const t=norm(raw).replace(/祝日/g,"祝").replace(/曜日?/g,"").replace(/から|より|~/g,"-");
+  let t=norm(raw).replace(/祝日/g,"祝").replace(/曜日?/g,"").replace(/から|より|~/g,"-");
+  const off=new Set();
+  // 「土、日を除く毎日」「土日祝を除く」「週休2日（土日）」：除く曜日・休みの曜日
+  t=t.replace(/((?:[月火水木金土日祝][,・]?){1,7})を除[くき]/g,(_,x)=>{x.replace(/[,・]/g,"").split("").forEach(c=>c!=="祝"&&off.add(c));return "@"});
+  t=t.replace(/週休[一二三1-3]日制?[（(]((?:[月火水木金土日祝][,・]?){1,7})[）)]/g,(_,x)=>{x.replace(/[,・]/g,"").split("").forEach(c=>c!=="祝"&&off.add(c));return "@"});
   const expand=(a,b)=>{const r=new Set();let i=WD.indexOf(a);const j=WD.indexOf(b);for(let k=0;k<7;k++){r.add(WD[i]);if(i===j)break;i=(i+1)%7}return r};
   const LAB="(?:就業日|勤務日|出勤日|稼働日|営業日|勤務曜日|就業曜日|勤務|就業|出勤|稼働|営業)";
   let work=null;
@@ -427,11 +431,11 @@ function weekdaySpec(raw){
     m=t.match(new RegExp(LAB+"[^\\d\\n]{0,10}?((?:[月火水木金土日][,・]){1,6}[月火水木金土日])"));
     if(m)work=new Set(m[1].replace(/[,・]/g,"").split(""));
   }
-  const off=new Set();
   const m1=t.match(/(?:休日|休み|休業日?|定休日?)[:：は]?((?:[月火水木金土日祝][,・]?){1,7})/),m2=t.match(/((?:[月火水木金土日祝][,・]?){1,7})(?:は|が)?(?:休み|休日|休業|定休)/);
   [m1,m2].forEach(x=>{if(x)x[1].replace(/[,・]/g,"").split("").forEach(c=>c!=="祝"&&off.add(c))});
   if(work){off.forEach(c=>work.delete(c));return work.size?work:null}
   if(off.size){const r=new Set(WD.split(""));off.forEach(c=>r.delete(c));return r.size?r:null}
+  if(new RegExp(LAB+"[:：]?[^\\n@]{0,4}毎日").test(t))return new Set(WD.split(""));   // 「就業日：毎日」
   return null;
 }
 
@@ -602,7 +606,9 @@ function parseDoc(raw){
   raw=String(raw||"").normalize("NFKC");
   const t=norm(raw),out={},log=[],notes=[];
   const nm=parseName(raw);if(nm){out.name=nm;log.push(`派遣先 ${nm}`)}
-  const first=(re,ok)=>{for(const x of t.matchAll(re)){const v=+x[1];if(ok(v))return v}return null};
+  const first=(re,ok)=>{for(const x of t.matchAll(re)){const v=+x[1];
+    if(/派遣料|料金|平均|請求|売上|紹介手数/.test(t.slice(Math.max(0,x.index-10),x.index+4)))continue;   // 派遣先が派遣会社に払う「派遣料金」は賃金ではない
+    if(ok(v))return v}return null};
   let m;
   out.hourly=first(/(?:時給|時間給|時間額|時間単価)(?:(?!日給|日当|日額|日単価|出来高|その他|手当)[^\d]){0,12}?(\d{3,5})(?!\d)/g,v=>v>=800&&v<=20000)
     ??first(/(\d{3,5})円?\/?(?:時間|時|h)(?![間\d])/gi,v=>v>=800&&v<=20000);
