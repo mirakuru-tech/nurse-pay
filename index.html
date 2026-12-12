@@ -78,10 +78,14 @@ tr.minus td:last-child{color:var(--warn)}
 <main>
   <section class="card">
     <h2>① 働き方</h2>
-    <div class="seg" id="mode">
-      <button type="button" data-v="sha" aria-pressed="true">派遣<br>(社保あり)</button>
-      <button type="button" data-v="nosha" aria-pressed="false">派遣<br>(社保なし)</button>
+    <div class="seg two" id="mode">
+      <button type="button" data-v="haken" aria-pressed="true">派遣<br>(長期・月ぎめ)</button>
       <button type="button" data-v="tanpatsu" aria-pressed="false">単発<br>(日雇い)</button>
+    </div>
+    <label style="margin-top:12px">社会保険（健保・厚生年金）</label>
+    <div class="seg two" id="shaSeg">
+      <button type="button" data-v="yes" aria-pressed="true">加入している</button>
+      <button type="button" data-v="no" aria-pressed="false">加入していない</button>
     </div>
     <p class="hint" id="modeHint"></p>
   </section>
@@ -148,13 +152,13 @@ tr.minus td:last-child{color:var(--warn)}
 const $=id=>document.getElementById(id);
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
 const DEF={dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
-const MODE_HINT={
-  sha:"週20時間以上・2か月超などで社会保険に入る派遣の想定。健保・厚生年金・雇用保険・所得税を引きます。",
-  nosha:"扶養内や短時間で社保に入らない派遣の想定。雇用保険（条件を満たす場合）と所得税だけ引きます。",
-  tanpatsu:"1日単位の単発・スポット。社会保険は引かず、日額表(丙欄)で源泉徴収の概算を引きます。"
-};
+function modeHint(){
+  const t=state.mode==="tanpatsu",sha=state.sha==="yes";
+  if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・雇用保険・所得税（月額表）を引きます。";
+  return t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算だけを引きます。":"社会保険なしの派遣：雇用保険（条件を満たす場合）と所得税を引きます。";
+}
 const newSite=()=>({name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day"});
-const state={mode:"sha",sites:[newSite()]};
+const state={mode:"haken",sha:"yes",sites:[newSite()]};
 
 function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
 function val(id){const v=num(id);return v===null?DEF[id]:v}
@@ -209,11 +213,12 @@ function calc(){
   rows.push(["月の総支給",gross,"total"]);
 
   let health=0,pension=0,emp=0,tax=0;
-  if(state.mode==="sha"){health=gross*rH;pension=gross*rP;emp=gross*rE}
-  else if(state.mode==="nosha"){emp=gross*rE}
+  const sha=state.sha==="yes",tan=state.mode==="tanpatsu";
+  if(sha){health=gross*rH;pension=gross*rP;emp=gross*rE}
+  else if(!tan){emp=gross*rE}
   health=Math.round(health);pension=Math.round(pension);emp=Math.round(emp);
   const social=health+pension+emp;
-  if(state.mode==="tanpatsu"){tax=tanTax;resi=0}
+  if(tan&&!sha){tax=tanTax;resi=0}                 // 社保なしの単発だけ日額表(丙欄)。社保に入っていれば月額表(甲欄)
   else tax=monthlyWithholding(pay+Math.max(0,farePay-150000),social,dep);
   const net=gross-social-tax-resi;
 
@@ -232,7 +237,7 @@ function render(){
   if(r.demo){
     $("tbl").innerHTML='<tr><td colspan="2" style="color:var(--sub);text-align:center;padding:14px 0">派遣先の条件を入れると、ここに月の目安が出ます</td></tr>';
     $("barGross").textContent="—";$("barNet").textContent="—";$("demo").hidden=true;
-    $("modeHint").textContent=MODE_HINT[state.mode];save();return;
+    $("modeHint").textContent=modeHint();save();return;
   }
   $("tbl").innerHTML=r.rows.map(([l,v,k,s])=>{
     const cls=k==="total"?"total":k==="m"?"minus":k==="sub"?"sub":"";
@@ -242,7 +247,7 @@ function render(){
   $("barGross").textContent=yen(r.gross);
   $("barNet").textContent=yen(r.net);
   $("demo").hidden=!r.demo;
-  $("modeHint").textContent=MODE_HINT[state.mode];
+  $("modeHint").textContent=modeHint();
   save();
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -284,15 +289,17 @@ const IDS=["dep","resi","rHealth","rPension","rEmp"];
 function save(){try{localStorage.setItem("nursepay2",JSON.stringify({s:state,v:IDS.map(i=>$(i).value)}))}catch(e){}}
 function load(){try{
   const d=JSON.parse(localStorage.getItem("nursepay2")||"null");if(!d)return;
-  if(d.s&&Array.isArray(d.s.sites)&&d.s.sites.length){state.mode=d.s.mode||"sha";state.sites=d.s.sites.map(x=>Object.assign(newSite(),x))}
+  if(d.s&&Array.isArray(d.s.sites)&&d.s.sites.length){{const m=d.s.mode;state.mode=m==="tanpatsu"?"tanpatsu":"haken";state.sha=d.s.sha||(m==="nosha"||m==="tanpatsu"?"no":"yes")}state.sites=d.s.sites.map(x=>Object.assign(newSite(),x))}
   IDS.forEach((i,n)=>$(i).value=(d.v&&d.v[n])||"");
 }catch(e){}}
 
 function bindMode(){
-  const el=$("mode");
-  const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state.mode));
-  el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state.mode=b.dataset.v;sync();render()});
-  sync();
+  [["mode","mode"],["shaSeg","sha"]].forEach(([id,key])=>{
+    const el=$(id);
+    const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state[key]));
+    el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state[key]=b.dataset.v;sync();render()});
+    sync();
+  });
 }
 
 /* ---------- 書類の読み取り ---------- */
@@ -362,14 +369,26 @@ function parseName(raw){
    例：2026年12月21日、22日 / 2026年12月1(火),3(木),4(金) / 12/1(火) 12/3(木) */
 function countDates(raw){
   const t=norm(raw),WD="月火水木金土日",JS="日月火水木金土",DAY=864e5;
-  const RE=/(?:(?:令和(\d{1,2})|(\d{4}))年)?(\d{1,2})月(\d{1,2})(?:日|(?=[（(][月火水木金土日]))|(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})|(?<![\d\/])(\d{1,2})\/(\d{1,2})(?=[（(][月火水木金土日])|(?:(?<=[,・.．､)）])(\d{1,2})(?:日(?![間\d])|(?=[（(][月火水木金土日]))|(?<=日)(\d{1,2})日(?!間|\d{1,2}[時:：円分]))/g;
+  const WDP="(?=[（(][月火水木金土日][)）])";
+  const RE=new RegExp(
+    "(?:(?:令和(\\d{1,2})|(\\d{4}))年)?(\\d{1,2})月(\\d{1,2})(?:日|"+WDP+")"                       // 1-4  12月1日 / 12月1(火)
+    +"|(?:令和(\\d{1,2})|(\\d{4}))年(\\d{1,2})月(?!\\d|日)"                                      // 5-7  2026年12月（見出し）
+    +"|(?<![\\d月])(\\d{1,2})月(?![\\d日])"                                                     // 8    12月（見出し）
+    +"|(?<![\\d月\\/])(\\d{1,2})日?"+WDP                                                         // 9    1日(火) / 3(木)
+    +"|(\\d{4})[\\/.](\\d{1,2})[\\/.](\\d{1,2})"                                                 // 10-12 2026/12/1
+    +"|(?<![\\d\\/])(\\d{1,2})\\/(\\d{1,2})"+WDP                                                 // 13-14 12/1(火)
+    +"|(?<=[,・.．､)）])(\\d{1,2})(?:日(?![間\\d])|"+WDP+")"                                     // 15   ,3日 / ,3(木)
+    +"|(?<=日)(\\d{1,2})日(?!間|\\d{1,2}[時:：円分])","g");                                      // 16   21日22日
   const ctx={y:new Date().getFullYear(),m:null},toks=[];
   for(const m of t.matchAll(RE)){
     let y=null,mo,d;
     if(m[4]!==undefined){if(m[1])y=2018+ +m[1];else if(m[2])y=+m[2];mo=+m[3];d=+m[4]}
-    else if(m[7]!==undefined){y=+m[5];mo=+m[6];d=+m[7]}
-    else if(m[9]!==undefined){mo=+m[8];d=+m[9]}
-    else{if(ctx.m==null)continue;mo=ctx.m;d=+(m[10]||m[11])}
+    else if(m[7]!==undefined){if(m[5])ctx.y=2018+ +m[5];else ctx.y=+m[6];ctx.m=+m[7];continue}
+    else if(m[8]!==undefined){ctx.m=+m[8];continue}
+    else if(m[9]!==undefined){if(ctx.m==null)continue;mo=ctx.m;d=+m[9]}
+    else if(m[12]!==undefined){y=+m[10];mo=+m[11];d=+m[12]}
+    else if(m[14]!==undefined){mo=+m[13];d=+m[14]}
+    else{if(ctx.m==null)continue;mo=ctx.m;d=+(m[15]||m[16])}
     const e=m.index+m[0].length;
     const wm=t.slice(e,e+3).match(/^[（(]([月火水木金土日])/),wd=wm?wm[1]:null;
     let yy=y!==null?y:ctx.y;
@@ -456,14 +475,11 @@ function parseDoc(raw){
   const nm=parseName(raw);if(nm){out.name=nm;log.push(`派遣先 ${nm}`)}
   const first=(re,ok)=>{for(const x of t.matchAll(re)){const v=+x[1];if(ok(v))return v}return null};
   let m;
-  out.hourly=first(/(?:時給|時間給|時間額|時間単価)(?:[（(][^)）]{0,6}[)）])?[^\d]{0,10}?(\d{3,5})(?!\d)/g,v=>v>=800&&v<=20000)
+  out.hourly=first(/(?:時給|時間給|時間額|時間単価)(?:(?!日給|日当|日額|日単価|出来高|その他|手当)[^\d]){0,12}?(\d{3,5})(?!\d)/g,v=>v>=800&&v<=20000)
     ??first(/(\d{3,5})円?\/?(?:時間|時|h)(?![間\d])/gi,v=>v>=800&&v<=20000);
-  out.daily=first(/(?<!交通費)(?<!交通)(?<!通勤)(?:日給|日当|日額|日単価)(?:[（(][^)）]{0,6}[)）])?[^\d]{0,10}?(\d{4,6})(?!\d)/g,v=>v>=5000&&v<=100000)
+  out.daily=first(/(?<!交通費)(?<!交通)(?<!通勤)(?:日給|日当|日額|日単価)(?:(?!時給|時間給|時間額|出来高|その他|手当)[^\d]){0,12}?(\d{4,6})(?!\d)/g,v=>v>=5000&&v<=100000)
     ??first(/(\d{4,6})円?\/(?:1?日)/g,v=>v>=5000&&v<=100000);
   if(out.hourly==null)delete out.hourly;if(out.daily==null)delete out.daily;
-  if(out.daily){out.payType="day";out.rate=out.daily;
-    log.push(`日給 ${out.daily.toLocaleString()}円`+(out.hourly?`（時給 ${out.hourly.toLocaleString()}円の記載もあり）`:""))}
-  else if(out.hourly){out.payType="hour";out.rate=out.hourly;log.push(`時給 ${out.hourly.toLocaleString()}円`)}
   // 実働時間
   m=t.match(/(?:実働|実労働)[^\d\n]{0,6}(\d{1,2}(?:\.\d+)?)時間(?:(\d{1,2})分)?/);
   if(m){out.hours=+m[1]+(m[2]?+m[2]/60:0)}
@@ -485,14 +501,30 @@ function parseDoc(raw){
       const br=t.match(new RegExp("休憩[^\\d]{0,8}"+T+"(?:-|から|~)"+T));
       if(br){b=(+br[3]*60+ +(br[4]||0))-(+br[1]*60+ +(br[2]||0));if(b<0)b+=1440}
       else{
-        const m1=t.match(/休憩[^\d\n]{0,8}(\d{1,3})[^\d]{0,2}分/),m2=t.match(/休憩[^\d\n]{0,8}(\d(?:\.\d+)?)[^\d]{0,2}時間/);
-        if(m1)b=+m1[1];else if(m2)b=+m2[1]*60;
+        const G="(?:(?!就業|勤務|時給|時間給|日給|交通|賃金|派遣|業務|休日|時間外|始業|終業)[^\\d]){0,12}?";
+        const m1=t.match(new RegExp("休憩"+G+"(\\d{1,3})[^\\d]{0,2}分")),m2=t.match(new RegExp("休憩"+G+"(\\d(?:\\.\\d+)?)[^\\d]{0,2}時間"));
+        const m3=t.match(/(\d{1,3})分[^\d]{0,3}(?:の)?休憩/);
+        if(m1)b=+m1[1];else if(m2)b=+m2[1]*60;else if(m3)b=+m3[1];
+        else{
+          // 休憩が書類から読めない時は、法定の最低休憩（6h超45分・8h超60分）で計算し、注意を出す
+          b=mins>480?60:mins>360?45:0;
+          if(b)notes.push(`休憩時間が読み取れなかったので、拘束 ${Math.round(mins/6)/10}時間から法定の最低休憩 ${b}分を引いています。書類を見て直してください。`);
+        }
       }
       const h=Math.round((mins-b)/60*100)/100;
       if(h>0&&h<=16)out.hours=h;
     }
   }
   if(out.hours)log.push(`1日の実働 ${out.hours}時間`);
+  // 時給と日給の両方がある時：日給が「時給×実働時間」の換算ならば時給を採用。それ以外は先に書かれている方を採用
+  if(out.hourly&&out.daily){
+    const conv=out.hours&&Math.abs(out.hourly*out.hours-out.daily)<=out.daily*0.05;
+    const hp=t.search(/時給|時間給|時間額|時間単価/),dp=t.search(/日給|日当|日額|日単価/);
+    out.payType=(conv||hp<=dp)?"hour":"day";
+  }else out.payType=out.daily?"day":out.hourly?"hour":undefined;
+  if(out.payType==="day"){out.rate=out.daily;log.push(`日給 ${out.daily.toLocaleString()}円`+(out.hourly?`（時給 ${out.hourly.toLocaleString()}円の記載もあり）`:""))}
+  else if(out.payType==="hour"){out.rate=out.hourly;log.push(`時給 ${out.hourly.toLocaleString()}円`+(out.daily?`（日給 ${out.daily.toLocaleString()}円の記載もあり）`:""))}
+  else delete out.payType;
   // 日数（日付があれば数える）
   const dd=countDates(raw);
   if(dd){if(dd.count!=null){out.days=dd.count;log.push(dd.msg)}else notes.push(dd.msg)}
@@ -532,7 +564,7 @@ function addDocSite({out}){
   return idx;
 }
 function docReport(label,res,raw){
-  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><div class="raw">${esc(raw&&raw.trim()?raw.normalize("NFKC").trim():"（文字を読み取れませんでした）")}</div></details>`;
+  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><button type="button" class="btn ghost" style="margin:6px 0;padding:8px;font-size:13px" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.nextElementSibling.textContent).then(()=>{this.textContent='コピーしました'})">📋 この文章をコピー</button><div class="raw">${esc(raw&&raw.trim()?raw.normalize("NFKC").trim():"（文字を読み取れませんでした）")}</div></details>`;
   const {out,log,notes}=res,idx=addDocSite(res);
   if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。${rawHtml}</div>`;
   const miss=[];
@@ -625,7 +657,10 @@ async function readFile(file,say,mode,psm){
     let text="";
     for(let i=1;i<=pages;i++){
       say(`PDFを画像として読み取り中…（${i}/${pages}ページ）`);
-      const page=await pdf.getPage(i),vp=page.getViewport({scale:2.5});
+      const page=await pdf.getPage(i),vp1=page.getViewport({scale:1});
+      let sc=Math.min(6,Math.max(2,2600/vp1.width));                       // 画像だけのPDFも幅2600px前後まで拡大して読む
+      while(vp1.width*sc*vp1.height*sc>14e6)sc*=0.9;
+      const vp=page.getViewport({scale:sc});
       const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
       await page.render({canvasContext:cv.getContext("2d"),viewport:vp,background:"#fff"}).promise;
       text+=await ocr(cv,psm)+"\n";
