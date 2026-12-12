@@ -175,7 +175,7 @@ const effEmp=s=>s.emp||"no";   // 雇用保険：書類に書いてあれば自�
 const effKind=s=>state.sites.length>1?(s.kind||state.mode):state.mode;   // 派遣先が複数なら、派遣先ごとの働き方（長期派遣／単発）
 const effSha=(s)=>state.sites.length>1?s.sha==="yes":state.sha==="yes";
 const sameCo=(a,b)=>!!(a.co&&b.co&&a.co.trim()===b.co.trim());   // 同じ派遣会社（社保は派遣会社単位なので、別の勤務先でも同じ社保）
-const keepShaOnly=(s)=>state.sites.forEach(x=>{if(x!==s&&!sameCo(x,s))x.sha="no"});   // 健康保険に入れるのは1つの派遣会社だけ
+const keepShaOnly=(s)=>state.sites.forEach(x=>{if(x!==s&&x.co&&s.co&&x.co.trim()!==s.co.trim())x.sha="no"});   // 派遣会社名が両方入っていて違う場合だけ、健康保険は1つの会社に限る（空欄は何か所でも「入っている」にできる）
 const anySha=()=>state.sites.some(effSha);
 const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:"",kind:"",co:""});
 const state={mode:"haken",sha:"yes",sites:[newSite()]};
@@ -298,7 +298,7 @@ function buildSites(){
       ${seg("emp",[["yes","あり"],["no","なし"]],effEmp(s))}
       <p class="hint">書類に書いてあれば自動で選びます。書かれていなければ「なし」です。</p>
       ${state.sites.length>1?`<label style="margin-top:12px">この勤務先を紹介した派遣会社（任意）<input type="text" data-k="co" list="coList" value="${esc(s.co||"")}" placeholder="例：○○メディカル（同じ会社なら同じ名前に）"></label>
-      <label style="margin-top:12px">この派遣会社の健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は1つの派遣会社だけです。同じ派遣会社を通した別の勤務先は、同じ派遣会社名を入れると、どちらも「入っている」にできます（社保は派遣会社単位のため）。別の派遣会社を「入っている」にすると、他の会社は「入っていない」になります。</p>`:""}
+      <label style="margin-top:12px">この派遣会社の健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は1つの派遣会社だけです。同じ派遣会社を通した勤務先は、何か所でも「入っている」にできます（派遣会社名は空欄のままで構いません）。違う派遣会社名を入れた勤務先どうしだけ、どちらか1社に限られます。</p>`:""}
       ${datesHtml(s)}
     </div>`;
   }).join("");
