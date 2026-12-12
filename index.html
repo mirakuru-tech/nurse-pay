@@ -381,6 +381,15 @@ function parseName(raw){
       if(v)cands.push(v);
     }
   }
+  // 「派遣先事業所(ご契約先) 株式会社 ○○」の次の行に「△△営業所」がある場合は、○○と△△をつなげる
+  for(let i=0;i<lines.length;i++){
+    const cm=lines[i].match(/派[遣遺]先(?:事業所)?[^株]{0,14}株式会社\s*([^\s（(:：]{2,14})/);if(!cm)continue;
+    const comp=cm[1].replace(/コード.*$/,"").replace(/[0-9\-]+$/,"");
+    for(let k=i+1;k<=i+3&&k<lines.length;k++){
+      const fm=lines[k].match(new RegExp("^([^\\s（()）、。,:：]{1,12}(?:"+FAC+"))"));
+      if(fm&&!/株式会社/.test(lines[k])&&comp.length>=2&&!fm[1].startsWith(comp)){const v=comp+fm[1];if(isName(v))return v}
+    }
+  }
   const withFac=cands.find(hasFac);if(withFac)return withFac;
   for(const ln of lines){                                                     // 項目名がなくても、施設名だけの行
     const f=ln.length<=30&&(ln.match(new RegExp("^([^\\s（()）、。,:：]{1,18}?(?:"+FAC+"))"))||ln.match(new RegExp("(?:^|\\s)([^\\s（()）、。,:：]{1,18}?(?:"+FAC+"))")));
@@ -591,9 +600,10 @@ function parseDoc(raw){
   // 実働時間
   m=t.match(/(?:実働|実労働)[^\d\n]{0,6}(\d{1,2}(?:\.\d+)?)時間(?:(\d{1,2})分)?/);
   if(m){out.hours=+m[1]+(m[2]?+m[2]/60:0)}
+  else{m=t.match(/(?:実働|実労働)(?:時間)?[:：]?(\d{1,2}(?:\.\d+)?)(?![\d:時分])/);if(m&&+m[1]>=1&&+m[1]<=16)out.hours=+m[1]}   // 「実働:8.00」のように単位がない書き方
   if(!out.hours){
     const T="翌?(\\d{1,2})(?:[:時](\\d{1,2})?分?)";
-    const rng=new RegExp(T+"(?:-|から|~)"+T+"(?:まで)?","g");
+    const rng=new RegExp(T+"(?:-|から|~|一)"+T+"(?:まで)?","g");
     let st=null,en=null;
     for(const x of t.matchAll(rng)){
       if(/休憩/.test(t.slice(Math.max(0,x.index-10),x.index)))continue;   // 休憩の時刻範囲は勤務時間ではない
