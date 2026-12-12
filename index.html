@@ -315,7 +315,7 @@ function norm(s){
     .replace(/[ \t　]+/g,"").replace(/(\d)[,.](?=\d{3}(?!\d))/g,"$1");
 }
 /* ---------- 派遣先名：項目名の近くにある「短い名前」だけを採用 ---------- */
-const FAC="総合病院|病院|クリニック|医院|診療所|医療センター|センター|老人ホーム|ホーム|訪問看護ステーション|ステーション|介護老人保健施設|ケアハウス|デイサービス|保健所";
+const FAC="総合病院|病院|営業所|事業所|支店|工場|店舗|保育園|こども園|学園|クリニック|医院|診療所|医療センター|センター|老人ホーム|ホーム|訪問看護ステーション|ステーション|介護老人保健施設|ケアハウス|デイサービス|保健所";
 const ROLE="看護師長|総師長|副師長|師長|副院長|院長|副部長|部長|次長|課長|係長|主任|科長|事務長|所長|室長|局長|支店長|店長|理事長|取締役|社長|代表|施設長|管理者|リーダー|マネージャー|マネジャー|責任者|担当者|担当|指揮命令者|苦情処理|教育担当|氏名|ご担当";
 function isName(v){
   if(!v)return false;
@@ -369,6 +369,27 @@ function parseName(raw){
     if(f){const v=tidy((f[1]||f[0]).trim());if(v)return v}
   }
   return cands.find(v=>!looksPerson(v))||null;
+}
+
+/* 曜日の指定から就業する曜日を求める：「月〜金」「月・水・金」「土日祝休み」「休日：土・日」など */
+function weekdaySpec(raw){
+  const WD="月火水木金土日";
+  const t=norm(raw).replace(/祝日/g,"祝").replace(/曜日?/g,"").replace(/から|より|~/g,"-");
+  const expand=(a,b)=>{const r=new Set();let i=WD.indexOf(a);const j=WD.indexOf(b);for(let k=0;k<7;k++){r.add(WD[i]);if(i===j)break;i=(i+1)%7}return r};
+  const LAB="(?:就業日|勤務日|出勤日|稼働日|営業日|勤務曜日|就業曜日|勤務|就業|出勤|稼働|営業)";
+  let work=null;
+  let m=t.match(new RegExp(LAB+"[^\\d\\n]{0,10}?([月火水木金土日])-([月火水木金土日])"))||t.match(new RegExp("([月火水木金土日])-([月火水木金土日])(?:の?"+LAB+")"));
+  if(m)work=expand(m[1],m[2]);
+  else{
+    m=t.match(new RegExp(LAB+"[^\\d\\n]{0,10}?((?:[月火水木金土日][,・]){1,6}[月火水木金土日])"));
+    if(m)work=new Set(m[1].replace(/[,・]/g,"").split(""));
+  }
+  const off=new Set();
+  const m1=t.match(/(?:休日|休み|休業日?|定休日?)[:：は]?((?:[月火水木金土日祝][,・]?){1,7})/),m2=t.match(/((?:[月火水木金土日祝][,・]?){1,7})(?:は|が)?(?:休み|休日|休業|定休)/);
+  [m1,m2].forEach(x=>{if(x)x[1].replace(/[,・]/g,"").split("").forEach(c=>c!=="祝"&&off.add(c))});
+  if(work){off.forEach(c=>work.delete(c));return work.size?work:null}
+  if(off.size){const r=new Set(WD.split(""));off.forEach(c=>r.delete(c));return r.size?r:null}
+  return null;
 }
 
 /* ---------- 日付から就業日の日数を数える ----------
@@ -486,19 +507,17 @@ function countDates(raw){
     const [ps,pe]=periods[0],d0=new Date(ps);
     const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),1),me=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth()+1,0);
     const from=Math.max(ps,ms),to=Math.min(pe,me),n=Math.round((to-from)/DAY)+1;
-    const label=`契約期間 ${fmt(ps)}〜${fmt(pe)}`;
-    const wk=t.match(/(?:就業日|勤務日|出勤日|勤務曜日)[^\n]{0,6}?([月火水木金土日]-[月火水木金土日]|(?:[月火水木金土日][,・]?)+)/);
-    if(wk){
-      const set=new Set(),r=wk[1].match(/^([月火水木金土日])-([月火水木金土日])$/);
-      if(r){let i=WD.indexOf(r[1]);const j=WD.indexOf(r[2]);for(let k=0;k<7;k++){set.add(WD[i]);if(i===j)break;i=(i+1)%7}}
-      else wk[1].split("").forEach(c=>WD.includes(c)&&set.add(c));
-      let c=0;for(let x=from;x<=to;x+=DAY)if(set.has(JS[new Date(x).getUTCDay()]))c++;
-      return {count:c,msg:`${label}のうち${d0.getUTCMonth()+1}月の ${[...set].join("")}曜 → ${c}日`};
+    const label=`契約期間 ${fmt(ps)}〜${fmt(pe)}`,mon=d0.getUTCMonth()+1,WDN="日月火水木金土";
+    const all=[];for(let x=from;x<=to&&all.length<31;x+=DAY)all.push(x);
+    const mk=on=>all.map(ms=>({ms,label:fmt(ms)+"("+WDN[new Date(ms).getUTCDay()]+")",src:label,on:on(ms)}));
+    const spec=weekdaySpec(raw),w=t.match(/週(\d)日/);
+    if(spec){                                        // 「月〜金」「土日祝休み」など曜日の指定
+      const dates=mk(ms=>spec.has(JS[new Date(ms).getUTCDay()])),c=dates.filter(d=>d.on).length;
+      return {dates,count:c,msg:`${label}のうち${mon}月の ${[...spec].join("")}曜 → ${c}日`};
     }
-    const w=t.match(/週(\d)日/);
-    if(w){const c=Math.round(n*+w[1]/7);return {count:c,msg:`${label}のうち${d0.getUTCMonth()+1}月 ${n}日間 × 週${w[1]}日 → およそ${c}日`}}
-    if(n<=7)return {count:n,msg:`${label}（${n}日間）をそのまま日数にしました`};
-    return {count:null,msg:`${label}を見つけましたが、就業日が分からないので日数は入れていません`};
+    if(w){const c=Math.round(n*+w[1]/7);return {dates:mk(()=>false),count:c,msg:`${label}のうち${mon}月 ${n}日間 × 週${w[1]}日 → およそ${c}日（日付を選ぶと正確になります）`}}
+    if(n<=7)return {dates:mk(()=>true),count:n,msg:`${label}（${n}日間）をそのまま日数にしました（休みの日は日付をタップして外してください）`};
+    return {dates:mk(()=>false),count:null,msg:`${label}を見つけましたが、就業日が分からないので日数は入れていません（下の日付から選べます）`};
   }
   return null;
 }
@@ -606,7 +625,10 @@ function datesHtml(site,dates){
   return `<div class="dates" data-site="${esc(site.id)}" style="margin-top:8px"><div>数えた日付（タップで入れる／外す。日数に反映されます）</div>${chips}<details style="margin-top:4px"><summary>日付の出どころ</summary><ul>${srcs}</ul></details></div>`;
 }
 function docReport(label,res,raw){
-  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><button type="button" class="btn ghost" style="margin:6px 0;padding:8px;font-size:13px" onclick="navigator.clipboard&&navigator.clipboard.writeText(this.nextElementSibling.textContent).then(()=>{this.textContent='コピーしました'})">📋 この文章をコピー</button><div class="raw">${esc(raw&&raw.trim()?raw.normalize("NFKC").trim():"（文字を読み取れませんでした）")}</div></details>`;
+  window.__diag=window.__diag||{};
+  const diagKey="d"+Math.random().toString(36).slice(2,8);
+  window.__diag[diagKey]=["【ファイル】"+label,"【読み取った元の文章】",String(raw||"").normalize("NFKC"),"【取れた項目】"+JSON.stringify(res.out),"【数えた日付】"+(res.dates||[]).map(d=>d.label+(d.on?"○":"×")+" ← "+d.src).join("\n"),"【メモ】"+(res.notes||[]).join(" / ")].join("\n");
+  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><button type="button" class="btn ghost copy" data-k="${diagKey}" style="margin:6px 0;padding:8px;font-size:13px">📋 診断をコピー（お問い合わせ用）</button><div class="raw">${esc(raw&&raw.trim()?raw.normalize("NFKC").trim():"（文字を読み取れませんでした）")}</div></details>`;
   const {out,log,notes,dates}=res,idx=addDocSite(res);
   if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。${rawHtml}</div>`;
   const miss=[];
@@ -618,6 +640,8 @@ function docReport(label,res,raw){
     (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+datesHtml(state.sites[idx],dates)+rawHtml+"</div>";
 }
 $("found").addEventListener("click",e=>{
+  const cp=e.target.closest("button.copy");
+  if(cp){const tx=(window.__diag||{})[cp.dataset.k]||"";(navigator.clipboard?navigator.clipboard.writeText(tx):Promise.reject()).then(()=>{cp.textContent="コピーしました"}).catch(()=>{cp.textContent="コピーできませんでした（文章を長押しで選択してください）"});return}
   const b=e.target.closest("button.chip");if(!b)return;
   b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")==="true"?"false":"true");
   const box=b.closest(".dates"),site=state.sites.find(x=>x.id===box.dataset.site);if(!site)return;
