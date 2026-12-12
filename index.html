@@ -64,6 +64,7 @@ tr.minus td:last-child{color:var(--warn)}
 .site label{margin:12px 0 4px}
 .site .top{display:flex;gap:8px;margin-bottom:10px}
 .site .del{flex:none;width:46px;font:inherit;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--sub)}
+.raw{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Menlo,monospace;max-height:220px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0;user-select:text}
 #prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
 #prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 </style>
@@ -89,6 +90,7 @@ tr.minus td:last-child{color:var(--warn)}
     <h2>② 派遣先ごとに条件を入れる</h2>
     <div id="sites"></div>
     <button type="button" class="btn ghost" id="addSite">＋ 派遣先を追加</button>
+    <button type="button" class="btn ghost" id="clearAll" style="color:var(--warn)">🗑 全部消す</button>
     <p class="hint">複数ある場合は全部まとめて手取りを計算します。</p>
   </section>
 
@@ -492,16 +494,17 @@ function addDocSite({out}){
   if(out.fareType)site.fareType=out.fareType;
   return idx;
 }
-function docReport(label,res){
+function docReport(label,res,raw){
+  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><div class="raw">${esc(raw&&raw.trim()?raw.trim():"（文字を読み取れませんでした）")}</div></details>`;
   const {out,log,notes}=res,idx=addDocSite(res);
-  if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。</div>`;
+  if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。${rawHtml}</div>`;
   const miss=[];
   if(out.name==null)miss.push("派遣先名");if(out.rate==null)miss.push("時給/日給");if(out.hours==null)miss.push("実働時間");
   if(out.days==null)miss.push("日数");if(out.fare==null)miss.push("交通費");
   const site=state.sites[idx];
   return `<div style="margin-top:8px"><b>${esc(label)}</b> → 「${esc(site.name||"派遣先"+(idx+1))}」に入れました<ul>`+log.map(l=>`<li>${esc(l)}</li>`).join("")+"</ul>"+
     (notes.length?`<div>${notes.map(esc).join("<br>")}</div>`:"")+
-    (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+"</div>";
+    (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+rawHtml+"</div>";
 }
 function finishDocs(html){
   const f=$("found");f.hidden=false;
@@ -533,10 +536,26 @@ async function getPdfjs(){
   }
   return pdfjsLib;
 }
+/* 小さい画像・スクショは読み取り前に拡大（幅2000px以上を目安、最大4倍） */
+async function prepImage(file){
+  try{
+    const bmp=await createImageBitmap(file);
+    let sc=Math.min(4,Math.max(1,2000/bmp.width));
+    while(bmp.width*sc*bmp.height*sc>12e6)sc*=0.9;
+    const cv=document.createElement("canvas");
+    cv.width=Math.round(bmp.width*sc);cv.height=Math.round(bmp.height*sc);
+    const cx=cv.getContext("2d");
+    cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality="high";
+    cx.filter="grayscale(1) contrast(1.25)";
+    cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);
+    cx.drawImage(bmp,0,0,cv.width,cv.height);
+    return cv;
+  }catch(e){return file}
+}
 async function ocr(img){const w=await getOcr();return (await w.recognize(img)).data.text}
 async function readFile(file,say){
   const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
-  if(!isPdf){say("読み取り中…");return ocr(file)}
+  if(!isPdf){say("拡大して読み取り中…");return ocr(await prepImage(file))}
   const lib=await getPdfjs();
   const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
   const pages=Math.min(pdf.numPages,5);
@@ -555,9 +574,9 @@ async function readFile(file,say){
   text="";  // 文字情報がないPDF（スキャン）は画像として読む
   for(let i=1;i<=pages;i++){
     say(`スキャンPDFを読み取り中…（${i}/${pages}ページ）`);
-    const page=await pdf.getPage(i),vp=page.getViewport({scale:2});
+    const page=await pdf.getPage(i),vp=page.getViewport({scale:2.5});
     const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
-    await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+    await page.render({canvasContext:cv.getContext("2d"),viewport:vp,background:"#fff"}).promise;
     text+=await ocr(cv)+"\n";
   }
   return text;
@@ -574,7 +593,7 @@ $("photo").addEventListener("change",async e=>{
       const say=m=>{f.textContent=`書類 ${i+1}/${files.length}：${m}`};
       ocrLog=m=>{if(m.status==="recognizing text"){bar.style.width=(5+(base+m.progress*span)*95)+"%";say("読み取り中… "+Math.round(m.progress*100)+"%")}else say("日本語データを準備中…")};
       say("準備中…");bar.style.width=(5+base*95)+"%";
-      try{html+=docReport(files[i].name,parseDoc(await readFile(files[i],say)))}
+      try{const raw=await readFile(files[i],say);html+=docReport(files[i].name,parseDoc(raw),raw)}
       catch(err){html+=`<div style="margin-top:8px"><b>${esc(files[i].name)}</b>：${esc(err.message||"読み取りに失敗しました")}</div>`}
     }
   }finally{prog.style.display="none"}
@@ -582,7 +601,15 @@ $("photo").addEventListener("change",async e=>{
 });
 $("parseBtn").addEventListener("click",()=>{
   if(!$("paste").value.trim())return;
-  finishDocs(docReport("貼り付けた文章",parseDoc($("paste").value)));
+  finishDocs(docReport("貼り付けた文章",parseDoc($("paste").value),$("paste").value));
+});
+
+$("clearAll").addEventListener("click",()=>{
+  if(!confirm("入力した派遣先・読み取り結果をすべて消します。よろしいですか？"))return;
+  state.sites=[newSite()];
+  IDS.forEach(i=>$(i).value="");
+  $("paste").value="";$("found").hidden=true;$("found").innerHTML="";
+  buildSites();render();window.scrollTo({top:0,behavior:"smooth"});
 });
 
 /* 初期化 */
