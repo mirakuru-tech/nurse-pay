@@ -66,11 +66,6 @@ tr.minus td:last-child{color:var(--warn)}
 .site .del{flex:none;width:46px;font:inherit;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--sub)}
 .raw{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Menlo,monospace;max-height:220px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0;user-select:text}
 .chip{font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--sub);margin:3px 3px 3px 0}
-.cal{margin-top:12px}.cal summary{cursor:pointer;color:var(--accent);font-weight:600}
-.calhd{display:flex;justify-content:space-between;align-items:center;margin:8px 0}.calhd button{font:inherit;font-size:18px;padding:4px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
-.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.calgrid .wd{font-size:12px;color:var(--sub)}
-.calgrid .cd{font:inherit;padding:10px 0;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:inherit}
-.calgrid .cd[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 #prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
 #prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
@@ -267,15 +262,6 @@ function render(){
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ---------- 派遣先カード ---------- */
-const WDN="日月火水木金土";
-function calOf(s){if(!s.cal){const d=new Date();s.cal={y:d.getFullYear(),m:d.getMonth()+1,on:[],open:false}}return s.cal}
-function calHtml(s){
-  const c=calOf(s),first=new Date(Date.UTC(c.y,c.m-1,1)).getUTCDay(),dim=new Date(Date.UTC(c.y,c.m,0)).getUTCDate();
-  let h=`<div class="calhd"><button type="button" data-cm="-1" aria-label="前の月">‹</button><b>${c.y}年${c.m}月</b><button type="button" data-cm="1" aria-label="次の月">›</button></div><div class="calgrid">`+[...WDN].map(w=>`<span class="wd">${w}</span>`).join("");
-  for(let i=0;i<first;i++)h+="<span></span>";
-  for(let d=1;d<=dim;d++)h+=`<button type="button" class="cd" data-cd="${d}" aria-pressed="${c.on.includes(d)}">${d}</button>`;
-  return h+`</div><p class="hint">選んだ日：${c.on.length}日（月の勤務日数に入ります）</p>`;
-}
 function buildSites(){
   const list=$("sites");
   list.innerHTML=state.sites.map((s,i)=>{
@@ -294,7 +280,7 @@ function buildSites(){
       ${seg("emp",[["yes","あり"],["no","なし"]],effEmp(s))}
       <p class="hint">書類に書いてあれば自動で選びます。書かれていなければ「なし」です。</p>
       ${state.sites.length>1?`<label style="margin-top:12px">この派遣先で健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は複数の派遣先のうち1か所だけです（1か所を選ぶと他は「入っていない」になります）。</p>`:""}
-      <details class="cal" ${s.cal&&s.cal.open?"open":""}><summary>📅 勤務する日をカレンダーで選ぶ</summary>${calHtml(s)}</details>
+      ${datesHtml(s)}
     </div>`;
   }).join("");
 }
@@ -305,11 +291,9 @@ $("sites").addEventListener("input",e=>{
 $("sites").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const i=+b.closest(".site").dataset.i;
-  if(b.dataset.cd||b.dataset.cm){
-    const st=state.sites[i],c=calOf(st);c.open=true;
-    if(b.dataset.cm){c.m+=+b.dataset.cm;if(c.m>12){c.m=1;c.y++}if(c.m<1){c.m=12;c.y--}c.on=[]}
-    else{const d=+b.dataset.cd,k=c.on.indexOf(d);if(k<0)c.on.push(d);else c.on.splice(k,1);st.days=String(c.on.length)}
-    buildSites();render();return}
+  if(b.classList.contains("chip")){
+    const st=state.sites[i],d=st.dates[+b.dataset.i];d.on=!d.on;
+    st.days=String(st.dates.filter(x=>x.on).length);buildSites();render();return}
   if(b.classList.contains("del")){state.sites.splice(i,1);buildSites();render();return}
   const seg=b.closest("[data-seg]");
   if(seg){
@@ -666,22 +650,20 @@ function addDocSite({out,dates}){
     else{site.sha=out.sha;if(out.sha==="yes")state.sites.forEach((x,j)=>{if(j!==idx)x.sha="no"})}
     $("shaSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state.sha));
   }
-  if(dates&&dates.length){
-    const ons=dates.filter(d=>d.on),ref=new Date((ons[0]||dates[0]).ms);
-    site.cal={y:ref.getUTCFullYear(),m:ref.getUTCMonth()+1,open:true,on:ons.map(d=>new Date(d.ms)).filter(d=>d.getUTCFullYear()===ref.getUTCFullYear()&&d.getUTCMonth()===ref.getUTCMonth()).map(d=>d.getUTCDate())};
-  }
+  site.dates=(dates||[]).map(d=>({ms:d.ms,label:d.label,src:d.src,on:d.on}));
   if(out.name)site.name=out.name;
   if(out.payType)site.payType=out.payType;
   ["rate","hours","days","fare"].forEach(k=>{if(out[k]!=null)site[k]=String(out[k])});
   if(out.fareType)site.fareType=out.fareType;
   return idx;
 }
-function datesHtml(site,dates){
+function datesHtml(site){
+  const dates=site.dates;
   if(!dates||!dates.length)return "";
-  const chips=dates.map((d,i)=>`<button type="button" class="chip" aria-pressed="${d.on}" data-ms="${d.ms}" title="${esc(d.src)}">${esc(d.label)}</button>`).join("");
+  const chips=dates.map((d,k)=>`<button type="button" class="chip" aria-pressed="${d.on}" data-i="${k}" title="${esc(d.src)}">${esc(d.label)}</button>`).join("");
   const bySrc=new Map();dates.forEach(d=>{const a=bySrc.get(d.src)||[];a.push(d.label);bySrc.set(d.src,a)});
   const srcs=[...bySrc].map(([src,ls])=>`<li>${esc(ls.slice(0,4).join("、")+(ls.length>4?" ほか"+(ls.length-4)+"日":""))} ← <span style="opacity:.8">${esc(src)}</span></li>`).join("");
-  return `<div class="dates" data-site="${esc(site.id)}" style="margin-top:8px"><div>数えた日付（タップで入れる／外す。日数に反映されます）</div>${chips}<details style="margin-top:4px"><summary>日付の出どころ</summary><ul>${srcs}</ul></details></div>`;
+  return `<div class="dates" style="margin-top:12px"><div><b>書類から読み取った日付</b>（色の付いた日を数えています。タップで入れる／外す）</div>${chips}<details style="margin-top:4px"><summary>日付の出どころ</summary><ul>${srcs}</ul></details></div>`;
 }
 function docReport(label,res,raw){
   window.__diag=window.__diag||{};
@@ -696,18 +678,11 @@ function docReport(label,res,raw){
   const site=state.sites[idx];
   return `<div style="margin-top:8px"><b>${esc(label)}</b> → 「${esc(site.name||"派遣先"+(idx+1))}」に入れました<ul>`+log.map(l=>`<li>${esc(l)}</li>`).join("")+"</ul>"+
     (notes.length?`<div>${notes.map(esc).join("<br>")}</div>`:"")+
-    (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+datesHtml(state.sites[idx],dates)+rawHtml+"</div>";
+    (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+rawHtml+"</div>";
 }
 $("found").addEventListener("click",e=>{
   const cp=e.target.closest("button.copy");
   if(cp){const tx=(window.__diag||{})[cp.dataset.k]||"";(navigator.clipboard?navigator.clipboard.writeText(tx):Promise.reject()).then(()=>{cp.textContent="コピーしました"}).catch(()=>{cp.textContent="コピーできませんでした（文章を長押しで選択してください）"});return}
-  const b=e.target.closest("button.chip");if(!b)return;
-  b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")==="true"?"false":"true");
-  const box=b.closest(".dates"),site=state.sites.find(x=>x.id===box.dataset.site);if(!site)return;
-  site.days=String(box.querySelectorAll('button.chip[aria-pressed="true"]').length);
-  const c=calOf(site),ons=[...box.querySelectorAll('button.chip[aria-pressed="true"]')].map(x=>new Date(+x.dataset.ms));
-  c.on=ons.filter(d=>d.getUTCFullYear()===c.y&&d.getUTCMonth()===c.m-1).map(d=>d.getUTCDate());
-  buildSites();render();
 });
 function finishDocs(html){
   const f=$("found");f.hidden=false;
