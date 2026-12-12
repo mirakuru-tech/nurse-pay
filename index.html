@@ -164,7 +164,7 @@ const DEF={dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
 function modeHint(){
   if(state.sites.length>1){
     const kinds=new Set(state.sites.map(effKind));
-    return (kinds.size>1?"長期派遣と単発を併用：長期派遣の分は月額表（甲欄）、社会保険なしの単発の分は日額表（丙欄）で源泉徴収を概算します。":"")+"健康保険・厚生年金は選んだ1か所の分だけ、雇用保険は「あり」にした派遣先の分だけ引きます。";
+    return (kinds.size>1?"長期派遣と単発を併用：長期派遣の分は月額表（甲欄）、社会保険なしの単発の分は日額表（丙欄）で源泉徴収を概算します。":"")+"健康保険・厚生年金は、入っている派遣会社の勤務先すべての分、雇用保険は「あり」にした派遣先の分だけ引きます。";
   }
   const t=state.mode==="tanpatsu",sha=anySha();
   if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・所得税（月額表）を引き、雇用保険は「あり」にした派遣先の分だけ引きます。";
@@ -174,8 +174,10 @@ const effEmp=s=>s.emp||"no";   // 雇用保険：書類に書いてあれば自�
 /* 健康保険・厚生年金：派遣先が1つなら上の「社会保険」、2つ以上ならどれか1つの派遣先だけ */
 const effKind=s=>state.sites.length>1?(s.kind||state.mode):state.mode;   // 派遣先が複数なら、派遣先ごとの働き方（長期派遣／単発）
 const effSha=(s)=>state.sites.length>1?s.sha==="yes":state.sha==="yes";
+const sameCo=(a,b)=>!!(a.co&&b.co&&a.co.trim()===b.co.trim());   // 同じ派遣会社（社保は派遣会社単位なので、別の勤務先でも同じ社保）
+const keepShaOnly=(s)=>state.sites.forEach(x=>{if(x!==s&&!sameCo(x,s))x.sha="no"});   // 健康保険に入れるのは1つの派遣会社だけ
 const anySha=()=>state.sites.some(effSha);
-const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:"",kind:""});
+const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:"",kind:"",co:""});
 const state={mode:"haken",sha:"yes",sites:[newSite()]};
 
 function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
@@ -277,6 +279,8 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",
 /* ---------- 派遣先カード ---------- */
 function buildSites(){
   const list=$("sites");
+  let dl=$("coList");if(!dl){dl=document.createElement("datalist");dl.id="coList";document.body.appendChild(dl)}
+  dl.innerHTML=[...new Set(state.sites.map(x=>(x.co||"").trim()).filter(Boolean))].map(c=>`<option value="${esc(c)}">`).join("");
   list.innerHTML=state.sites.map((s,i)=>{
     const hr=s.payType==="hour";
     const seg=(k,opts,cur)=>`<div class="seg two" data-seg="${k}" style="margin-top:8px">`+opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${(cur!==undefined?cur:s[k])===v}">${l}</button>`).join("")+`</div>`;
@@ -293,7 +297,8 @@ function buildSites(){
       <label style="margin-top:12px">この派遣先の雇用保険</label>
       ${seg("emp",[["yes","あり"],["no","なし"]],effEmp(s))}
       <p class="hint">書類に書いてあれば自動で選びます。書かれていなければ「なし」です。</p>
-      ${state.sites.length>1?`<label style="margin-top:12px">この派遣先で健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は複数の派遣先のうち1か所だけです（1か所を選ぶと他は「入っていない」になります）。</p>`:""}
+      ${state.sites.length>1?`<label style="margin-top:12px">この勤務先を紹介した派遣会社（任意）<input type="text" data-k="co" list="coList" value="${esc(s.co||"")}" placeholder="例：○○メディカル（同じ会社なら同じ名前に）"></label>
+      <label style="margin-top:12px">この派遣会社の健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は1つの派遣会社だけです。同じ派遣会社を通した別の勤務先は、同じ派遣会社名を入れると、どちらも「入っている」にできます（社保は派遣会社単位のため）。別の派遣会社を「入っている」にすると、他の会社は「入っていない」になります。</p>`:""}
       ${datesHtml(s)}
     </div>`;
   }).join("");
@@ -319,7 +324,7 @@ $("sites").addEventListener("click",e=>{
   const seg=b.closest("[data-seg]");
   if(seg){
     const k=seg.dataset.seg;state.sites[i][k]=b.dataset.v;
-    if(k==="sha"&&b.dataset.v==="yes")state.sites.forEach((x,j)=>{if(j!==i)x.sha="no"});   // 健康保険は1か所だけ
+    if(k==="sha"&&b.dataset.v==="yes")keepShaOnly(state.sites[i]);   // 健康保険は1つの派遣会社だけ
     buildSites();render()}
 });
 $("addSite").addEventListener("click",()=>{
@@ -704,6 +709,8 @@ function parseDoc(raw){
     return neg&&!pos?"no":pos&&!neg?"yes":neg&&seg.indexOf("×")>=0?"no":null;
   };
   const em=flag("雇用保険"),sh=flag("健康保険")??flag("厚生年金")??flag("社会保険(?:[（(][^）)\\n]{0,12}[）)])?");
+  const cm=raw.normalize("NFKC").match(/(?:事業所\s*名称?|事業所名|派遣元(?:事業主)?(?:\s*名称?)?)[\s:：]*((?:株式会社|有限会社|合同会社)[ 　]*[^\s（(,、。:：]{2,14}|[^\s（(,、。:：]{2,14}[ 　]*(?:株式会社|有限会社))/);
+  if(cm){out.co=cm[1].replace(/[ 　]+/g,"");log.push("派遣会社 "+out.co)}
   if(em){out.emp=em;log.push("雇用保険："+(em==="yes"?"あり":"なし"))}
   if(sh){out.sha=sh;log.push("社会保険（健保・厚年）："+(sh==="yes"?"加入":"加入なし"))}
   return {out,log,notes,dates};
@@ -717,10 +724,11 @@ function addDocSite({out,dates}){
     if(state.sites.length===1&&!state.sites[0].kind)state.sites[0].kind=state.mode;
     state.sites.push(newSite());idx=state.sites.length-1}
   const site=state.sites[idx];
-  site.emp=out.emp||"";                                   // 書類に雇用保険の記載がなければ「なし」に戻す
+  site.emp=out.emp||"";
+  if(out.co)site.co=out.co;                                   // 書類に雇用保険の記載がなければ「なし」に戻す
   if(out.sha){
     if(state.sites.length===1)state.sha=out.sha;
-    else{site.sha=out.sha;if(out.sha==="yes")state.sites.forEach((x,j)=>{if(j!==idx)x.sha="no"})}
+    else{site.sha=out.sha;if(out.sha==="yes")keepShaOnly(site)}
     $("shaSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state.sha));
   }
   site.dates=(dates||[]).map(d=>({ms:d.ms,label:d.label,src:d.src,on:d.on,auto:true}));site.cal=null;
