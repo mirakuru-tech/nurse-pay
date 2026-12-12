@@ -159,6 +159,7 @@ function modeHint(){
   if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・雇用保険・所得税（月額表）を引きます。";
   return t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算だけを引きます。":"社会保険なしの派遣：雇用保険（条件を満たす場合）と所得税を引きます。";
 }
+const effEmp=s=>s.emp||((state.sha==="yes"||state.mode!=="tanpatsu")?"yes":"no");   // 雇用保険：未選択なら働き方に合わせた初期値
 const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day"});
 const state={mode:"haken",sha:"yes",sites:[newSite()]};
 
@@ -201,12 +202,13 @@ function calc(){
   const rH=val("rHealth")/100,rP=val("rPension")/100,rE=val("rEmp")/100;
 
   const rows=[];
-  let pay=0,farePay=0,workHours=0,tanTax=0;
+  let pay=0,farePay=0,workHours=0,tanTax=0,empBase=0;
   sites.forEach((s,i)=>{
     const rate=n0(s.rate),hours=n0(s.hours),days=n0(s.days),fare=n0(s.fare);
     const p=s.payType==="day"?rate*days:rate*hours*days;
     const f=s.fareType==="day"?fare*days:fare;
     pay+=p;farePay+=f;workHours+=hours*days;
+    if(effEmp(s)==="yes")empBase+=p+f;
     if(days>0)tanTax+=dailyWithholding(p/days)*days;
     rows.push([(s.name||"派遣先"+(i+1))+(sites.length>1?"":"（基本給）"),p,"b"]);
     rows.push([(sites.length>1?"　└ ":"")+"交通費",f,"b"]);
@@ -216,8 +218,8 @@ function calc(){
 
   let health=0,pension=0,emp=0,tax=0;
   const sha=state.sha==="yes",tan=state.mode==="tanpatsu";
-  if(sha){health=gross*rH;pension=gross*rP;emp=gross*rE}
-  else if(!tan){emp=gross*rE}
+  if(sha){health=gross*rH;pension=gross*rP}
+  emp=empBase*rE;                                   // 雇用保険は、あり にした派遣先の分だけ
   health=Math.round(health);pension=Math.round(pension);emp=Math.round(emp);
   const social=health+pension+emp;
   if(tan&&!sha){tax=tanTax;resi=0}                 // 社保なしの単発だけ日額表(丙欄)。社保に入っていれば月額表(甲欄)
@@ -259,7 +261,7 @@ function buildSites(){
   const list=$("sites");
   list.innerHTML=state.sites.map((s,i)=>{
     const hr=s.payType==="hour";
-    const seg=(k,opts)=>`<div class="seg two" data-seg="${k}" style="margin-top:8px">`+opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${s[k]===v}">${l}</button>`).join("")+`</div>`;
+    const seg=(k,opts,cur)=>`<div class="seg two" data-seg="${k}" style="margin-top:8px">`+opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${(cur!==undefined?cur:s[k])===v}">${l}</button>`).join("")+`</div>`;
     return `<div class="site" data-i="${i}">
       <div class="top"><input type="text" data-k="name" value="${esc(s.name)}" placeholder="例：○○病院（派遣先${i+1}）" aria-label="派遣先の名前">${state.sites.length>1?'<button type="button" class="del" aria-label="この派遣先を削除">✕</button>':""}</div>
       ${seg("payType",[["hour","時給"],["day","日給"]])}
@@ -269,6 +271,8 @@ function buildSites(){
       <label>月の勤務日数<div class="row"><input type="number" inputmode="numeric" data-k="days" value="${esc(s.days)}" placeholder="例：15"><span class="unit">日</span></div></label>
       <label>交通費<div class="row"><input type="number" inputmode="numeric" data-k="fare" value="${esc(s.fare)}" placeholder="例：600"><span class="unit">円</span></div></label>
       ${seg("fareType",[["day","1日あたり"],["month","月の合計"]])}
+      <label style="margin-top:12px">この派遣先の雇用保険</label>
+      ${seg("emp",[["yes","あり"],["no","なし"]],effEmp(s))}
     </div>`;
   }).join("");
 }
@@ -299,7 +303,7 @@ function bindMode(){
   [["mode","mode"],["shaSeg","sha"]].forEach(([id,key])=>{
     const el=$(id);
     const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state[key]));
-    el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state[key]=b.dataset.v;sync();render()});
+    el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state[key]=b.dataset.v;sync();buildSites();render()});
     sync();
   });
 }
@@ -371,6 +375,8 @@ function parseName(raw){
    例：2026年12月21日、22日 / 2026年12月1(火),3(木),4(金) / 12/1(火) 12/3(木) */
 function countDates(raw){
   const t=norm(raw),WD="月火水木金土日",JS="日月火水木金土",DAY=864e5;
+  const PAR="(?:[（(][月火水木金土日][)）])?";
+  const GAP=new RegExp("^"+PAR+"(?:[,・.．､]|と|及び|および)?"+PAR+"$"),RNG=new RegExp("^"+PAR+"(?:-|から|~|まで)$");
   const WDP="(?=[（(][月火水木金土日][)）])";
   const RE=new RegExp(
     "(?:(?:令和(\\d{1,2})|(\\d{4}))年)?(\\d{1,2})月(\\d{1,2})(?:日|"+WDP+")"                       // 1-4  12月1日 / 12月1(火)
@@ -380,28 +386,40 @@ function countDates(raw){
     +"|(\\d{4})[\\/.](\\d{1,2})[\\/.](\\d{1,2})"                                                 // 10-12 2026/12/1
     +"|(?<![\\d\\/])(\\d{1,2})\\/(\\d{1,2})"+WDP                                                 // 13-14 12/1(火)
     +"|(?<=[,・.．､)）])(\\d{1,2})(?:日(?![間\\d])|"+WDP+")"                                     // 15   ,3日 / ,3(木)
-    +"|(?<=日)(\\d{1,2})日(?!間|\\d{1,2}[時:：円分])","g");                                      // 16   21日22日
+    +"|(?<=日)(\\d{1,2})日(?!間|\\d{1,2}[時:：円分])"                                       // 16   21日22日
+    +"|(?<=[,・、.．､])(\\d{1,2})(?![\\d時間分円%年月日:：\\/\\.（(])"                       // 17   12/23,24,25,28
+    +"|(?<![\\d\\/])(\\d{1,2})\\/(\\d{1,2})(?![\\d\\/月日年時分円%])","g");   // 18-19 12/23（曜日なし。就業日の見出しの近く、または日付の並びの続きのときだけ）                                      // 16   21日22日
   const ctx={y:new Date().getFullYear(),m:null},toks=[];
+  let lastEnd=-1,lastHeader=false;
   for(const m of t.matchAll(RE)){
     let y=null,mo,d;
+    const bare=m[9]!==undefined||m[15]!==undefined||m[16]!==undefined||m[17]!==undefined;
+    if(bare){   // 月が書かれていない日付は、直前の日付（または「12月」の見出し）に続く並びのときだけ日付とみなす
+      const gap=lastEnd>=0?t.slice(lastEnd,m.index):null;
+      if(gap===null||!(GAP.test(gap)||(lastHeader&&/^\n?$/.test(gap))))continue;
+    }
     if(m[4]!==undefined){if(m[1])y=2018+ +m[1];else if(m[2])y=+m[2];mo=+m[3];d=+m[4]}
-    else if(m[7]!==undefined){if(m[5])ctx.y=2018+ +m[5];else ctx.y=+m[6];ctx.m=+m[7];continue}
-    else if(m[8]!==undefined){ctx.m=+m[8];continue}
+    else if(m[7]!==undefined){if(m[5])ctx.y=2018+ +m[5];else ctx.y=+m[6];ctx.m=+m[7];lastEnd=m.index+m[0].length;lastHeader=true;continue}
+    else if(m[8]!==undefined){ctx.m=+m[8];lastEnd=m.index+m[0].length;lastHeader=true;continue}
     else if(m[9]!==undefined){if(ctx.m==null)continue;mo=ctx.m;d=+m[9]}
     else if(m[12]!==undefined){y=+m[10];mo=+m[11];d=+m[12]}
     else if(m[14]!==undefined){mo=+m[13];d=+m[14]}
-    else{if(ctx.m==null)continue;mo=ctx.m;d=+(m[15]||m[16])}
+    else if(m[19]!==undefined){
+      const near=/就業予定日|勤務予定日|就労日|就業日|勤務日|出勤日|稼働日|派遣日|日程/.test(t.slice(Math.max(0,m.index-14),m.index));
+      const cont=lastEnd>=0&&GAP.test(t.slice(lastEnd,m.index));
+      if(!near&&!cont)continue;
+      mo=+m[18];d=+m[19];
+    }
+    else{if(ctx.m==null)continue;mo=ctx.m;d=+(m[15]||m[16]||m[17])}
     const e=m.index+m[0].length;
     const wm=t.slice(e,e+3).match(/^[（(]([月火水木金土日])/),wd=wm?wm[1]:null;
     let yy=y!==null?y:ctx.y;
     if(y===null&&wd){for(const c of [ctx.y,ctx.y+1,ctx.y-1]){if(JS[new Date(Date.UTC(c,mo-1,d)).getUTCDay()]===wd){yy=c;break}}}
     const dt=new Date(Date.UTC(yy,mo-1,d));
     if(mo<1||mo>12||d<1||dt.getUTCMonth()!==mo-1)continue;
-    ctx.y=yy;ctx.m=mo;
+    ctx.y=yy;ctx.m=mo;lastEnd=e;lastHeader=false;
     toks.push({t:+dt,s:m.index,e});
   }
-  const PAR="(?:[（(][月火水木金土日][)）])?";
-  const GAP=new RegExp("^"+PAR+"(?:[,・.．､]|と|及び|および)?"+PAR+"$"),RNG=new RegExp("^"+PAR+"(?:-|から|~|まで)$");
   const groups=[];
   for(let i=0;i<toks.length;){
     const g={segs:[],s:toks[i].s,e:toks[i].e};
@@ -426,7 +444,7 @@ function countDates(raw){
     let win=t.slice(Math.max(0,g.s-30),g.s);
     const nl=win.split("\n");if(nl.length>2)win=nl.slice(-2).join("\n");
     const p=last(POS,win),n=last(NEG,win),r=last(PER,win),after=t.slice(g.e,g.e+5);
-    const kind=/^(?:付|交付|作成|発行|締結|期限|限り|満了|以降|以前|現在)/.test(after)?"neg":
+    const kind=/^(?:付|交付|作成|発行|締結|期限|限り|満了|以降|以前|現在)/.test(after)?"neg":/^(?:更新|契約|試用)/.test(after)?"per":
       Math.max(p,n,r)<0?"neutral":(p>=n&&p>=r)?"pos":(r>=n)?"per":"neg";
     g.kind=kind;
     // 「就業日」の見出しの下に日付の行が続く表：前の日付が就業日で、間に別の項目名がなければ同じ扱い
@@ -452,7 +470,7 @@ function countDates(raw){
     if(totalLines>=5)use=use.filter(g=>!(g.segs.length===1&&g.segs[0][0]===g.segs[0][1]&&(g.line<3||g.line>=totalLines-4)&&g.alone));
   }
   for(const g of groups.filter(g=>g.kind==="per"))g.segs.forEach(sg=>{if(sg[1]>sg[0])periods.push(sg);else if(!work.has(sg[0]))work.set(sg[0],g.src)}); // 範囲だけが期間。「期間」欄でも並んだ日付は就業日
-  for(const g of use)for(const [a,b] of g.segs){if((b-a)/DAY>31)periods.push([a,b]);else addDays(a,b,g.src)}
+  for(const g of use)for(const [a,b] of g.segs){if(b>a&&(g.kind!=="pos"||(b-a)/DAY>31))periods.push([a,b]);else addDays(a,b,g.src)}   // 見出しのない範囲は契約期間
   const fmt=ms=>{const x=new Date(ms);return (x.getUTCMonth()+1)+"/"+x.getUTCDate()};
   const key=ms=>{const x=new Date(ms);return x.getUTCFullYear()+"-"+(x.getUTCMonth()+1)};
   if(work.size){
