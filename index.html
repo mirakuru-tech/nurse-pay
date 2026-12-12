@@ -162,16 +162,20 @@ const $=id=>document.getElementById(id);
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
 const DEF={dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
 function modeHint(){
+  if(state.sites.length>1){
+    const kinds=new Set(state.sites.map(effKind));
+    return (kinds.size>1?"長期派遣と単発を併用：長期派遣の分は月額表（甲欄）、社会保険なしの単発の分は日額表（丙欄）で源泉徴収を概算します。":"")+"健康保険・厚生年金は選んだ1か所の分だけ、雇用保険は「あり」にした派遣先の分だけ引きます。";
+  }
   const t=state.mode==="tanpatsu",sha=anySha();
-  const multi=state.sites.length>1?"（派遣先が複数のときは、健康保険・厚生年金は選んだ1か所分だけ引きます）":"";
-  if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・所得税（月額表）を引き、雇用保険は「あり」にした派遣先の分だけ引きます。"+multi;
-  return (t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算を引きます。":"社会保険なし：所得税を引きます。")+"雇用保険は「あり」にした派遣先の分だけ引きます。"+multi;
+  if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・所得税（月額表）を引き、雇用保険は「あり」にした派遣先の分だけ引きます。";
+  return (t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算を引きます。":"社会保険なし：所得税を引きます。")+"雇用保険は「あり」にした派遣先の分だけ引きます。";
 }
 const effEmp=s=>s.emp||"no";   // 雇用保険：書類に書いてあれば自動で選ぶ。分からなければ「なし」（勝手に引かない）
 /* 健康保険・厚生年金：派遣先が1つなら上の「社会保険」、2つ以上ならどれか1つの派遣先だけ */
+const effKind=s=>state.sites.length>1?(s.kind||state.mode):state.mode;   // 派遣先が複数なら、派遣先ごとの働き方（長期派遣／単発）
 const effSha=(s)=>state.sites.length>1?s.sha==="yes":state.sha==="yes";
 const anySha=()=>state.sites.some(effSha);
-const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:""});
+const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:"",kind:""});
 const state={mode:"haken",sha:"yes",sites:[newSite()]};
 
 function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
@@ -213,7 +217,7 @@ function calc(){
   const rH=val("rHealth")/100,rP=val("rPension")/100,rE=val("rEmp")/100;
 
   const rows=[];
-  let pay=0,farePay=0,workHours=0,tanTax=0,empBase=0,shaBase=0;
+  let pay=0,farePay=0,workHours=0,tanTax=0,empBase=0,shaBase=0,kouPay=0,kouFare=0,kouN=0;
   sites.forEach((s,i)=>{
     const rate=n0(s.rate),hours=n0(s.hours),days=n0(s.days),fare=n0(s.fare);
     const p=s.payType==="day"?rate*days:rate*hours*days;
@@ -221,7 +225,8 @@ function calc(){
     pay+=p;farePay+=f;workHours+=hours*days;
     if(effEmp(s)==="yes")empBase+=p+f;
     if(effSha(s))shaBase+=p+f;
-    if(days>0)tanTax+=dailyWithholding(p/days)*days;
+    if(effKind(s)==="tanpatsu"&&!effSha(s)){if(days>0)tanTax+=dailyWithholding(p/days)*days}   // 社会保険なしの単発＝日額表（丙欄）
+    else{kouPay+=p;kouFare+=f;kouN++}                                                            // それ以外＝月額表（甲欄）
     rows.push([(s.name||"派遣先"+(i+1))+(sites.length>1?"":"（基本給）"),p,"b"]);
     rows.push([(sites.length>1?"　└ ":"")+"交通費",f,"b"]);
   });
@@ -229,13 +234,14 @@ function calc(){
   rows.push(["月の総支給",gross,"total"]);
 
   let health=0,pension=0,emp=0,tax=0;
-  const sha=anySha(),tan=state.mode==="tanpatsu";
+  const sha=anySha();
   if(sha){health=shaBase*rH;pension=shaBase*rP}
   emp=empBase*rE;                                   // 雇用保険は、あり にした派遣先の分だけ
   health=Math.round(health);pension=Math.round(pension);emp=Math.round(emp);
   const social=health+pension+emp;
-  if(tan&&!sha){tax=tanTax;resi=0}                 // 社保なしの単発だけ日額表(丙欄)。社保に入っていれば月額表(甲欄)
-  else tax=monthlyWithholding(pay+Math.max(0,farePay-150000),social,dep);
+  tax=tanTax;
+  if(kouN>0)tax+=monthlyWithholding(kouPay+Math.max(0,kouFare-150000),social,dep);   // 長期派遣などは月額表（甲欄）。社会保険料はこちらから控除
+  else resi=0;                                                                     // 丙欄だけなら住民税は天引きされない想定
   const net=gross-social-tax-resi;
 
   if(health)rows.push(["健康保険",-health,"m"]);
@@ -253,7 +259,7 @@ function render(){
   if(r.demo){
     $("tbl").innerHTML='<tr><td colspan="2" style="color:var(--sub);text-align:center;padding:14px 0">派遣先の条件を入れると、ここに月の目安が出ます</td></tr>';
     $("barGross").textContent="—";$("barNet").textContent="—";$("demo").hidden=true;
-    $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=state.sites.length>1;save();return;
+    $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=$("mode").hidden=state.sites.length>1;save();return;
   }
   $("tbl").innerHTML=r.rows.map(([l,v,k,s])=>{
     const cls=k==="total"?"total":k==="m"?"minus":k==="sub"?"sub":"";
@@ -263,7 +269,7 @@ function render(){
   $("barGross").textContent=yen(r.gross);
   $("barNet").textContent=yen(r.net);
   $("demo").hidden=!r.demo;
-  $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=state.sites.length>1;
+  $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=$("mode").hidden=state.sites.length>1;
   save();
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -276,6 +282,7 @@ function buildSites(){
     const seg=(k,opts,cur)=>`<div class="seg two" data-seg="${k}" style="margin-top:8px">`+opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${(cur!==undefined?cur:s[k])===v}">${l}</button>`).join("")+`</div>`;
     return `<div class="site" data-i="${i}">
       <div class="top"><input type="text" data-k="name" value="${esc(s.name)}" placeholder="例：○○病院（派遣先${i+1}）" aria-label="派遣先の名前">${state.sites.length>1?'<button type="button" class="del" aria-label="この派遣先を削除">✕</button>':""}</div>
+      ${state.sites.length>1?`<label style="margin-top:4px">この派遣先の働き方</label>${seg("kind",[["haken","長期派遣"],["tanpatsu","単発（日雇い）"]],effKind(s))}`:""}
       ${seg("payType",[["hour","時給"],["day","日給"]])}
       <label>${hr?"時給":"日給"}<div class="row"><input type="number" inputmode="numeric" data-k="rate" value="${esc(s.rate)}" placeholder="${hr?"例：2200":"例：18000"}"><span class="unit">円</span></div></label>
       <label>1日の実働時間${hr?"":"（任意）"}<div class="row"><input type="number" inputmode="decimal" step="0.25" data-k="hours" value="${esc(s.hours)}" placeholder="例：7.5"><span class="unit">時間</span></div></label>
@@ -317,6 +324,7 @@ $("sites").addEventListener("click",e=>{
 });
 $("addSite").addEventListener("click",()=>{
   if(state.sites.length===1&&state.sha==="yes"&&!state.sites[0].sha)state.sites[0].sha="yes";   // 2か所目を足したら、今の社保は1か所目に付ける
+  if(state.sites.length===1&&!state.sites[0].kind)state.sites[0].kind=state.mode;
   state.sites.push(newSite());buildSites();render();
   const last=$("sites").lastElementChild;last.scrollIntoView({block:"center",behavior:"smooth"})});
 
@@ -706,6 +714,7 @@ function addDocSite({out,dates}){
   let idx=state.sites.findIndex(x=>isEmpty(x)&&!x.name);
   if(idx<0){
     if(state.sites.length===1&&state.sha==="yes"&&!state.sites[0].sha)state.sites[0].sha="yes";
+    if(state.sites.length===1&&!state.sites[0].kind)state.sites[0].kind=state.mode;
     state.sites.push(newSite());idx=state.sites.length-1}
   const site=state.sites[idx];
   site.emp=out.emp||"";                                   // 書類に雇用保険の記載がなければ「なし」に戻す
