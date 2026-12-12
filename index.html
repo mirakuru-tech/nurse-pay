@@ -103,6 +103,7 @@ tr.minus td:last-child{color:var(--warn)}
     <button type="button" class="btn ghost" id="addSite">＋ 派遣先を追加</button>
     <button type="button" class="btn ghost" id="clearAll" style="color:var(--warn)">🗑 全部消す</button>
     <p class="hint">複数ある場合は全部まとめて手取りを計算します。</p>
+    <p id="shaWarn" hidden style="margin:10px 0 0;padding:10px 12px;border:1.5px solid var(--warn);border-radius:10px;color:var(--warn);font-size:14px"></p>
   </section>
 
   <section class="card">
@@ -256,7 +257,17 @@ function calc(){
   return {rows,gross,net,demo};
 }
 
+function shaWarn(){
+  const on=state.sites.length>1?state.sites.filter(effSha):[],el=$("shaWarn");
+  const cos=new Set(on.map(x=>(x.co||"").trim()));
+  const same=on.length>1&&cos.size===1&&!cos.has("");   // 同じ派遣会社名が入っていれば警告しない
+  if(on.length>1&&!same){
+    el.hidden=false;
+    el.textContent="⚠ 健康保険に入っている勤務先が"+on.length+"か所あります。同じ派遣会社を通した勤務先ですか？ 違う派遣会社の場合、健康保険に入れるのは1つの派遣会社だけなので、保険料が実際より多く出ます。違う場合は、どれか1つの派遣会社の勤務先だけを「入っている」にしてください。";
+  }else el.hidden=true;
+}
 function render(){
+  shaWarn();
   const r=calc();
   if(r.demo){
     $("tbl").innerHTML='<tr><td colspan="2" style="color:var(--sub);text-align:center;padding:14px 0">派遣先の条件を入れると、ここに月の目安が出ます</td></tr>';
