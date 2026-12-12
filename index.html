@@ -299,7 +299,7 @@ function bindMode(){
 function norm(s){
   return s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
     .replace(/[，、]/g,",").replace(/[：]/g,":").replace(/[〜～~－ー−―]/g,"-")
-    .replace(/[ \t　]+/g,"").replace(/(\d),(?=\d{3})/g,"$1");
+    .replace(/[ \t　]+/g,"").replace(/(\d)[,.](?=\d{3}(?!\d))/g,"$1");
 }
 /* ---------- 派遣先名：項目名の近くにある「短い名前」だけを採用 ---------- */
 const FAC="総合病院|病院|クリニック|医院|診療所|医療センター|センター|老人ホーム|ホーム|訪問看護ステーション|ステーション|介護老人保健施設|ケアハウス|デイサービス|保健所";
@@ -316,7 +316,8 @@ function isName(v){
   if(/^(は|が|を|に|で|の|と|も|へ|や|から|まで|より|住所|所在|電話|TEL|連絡|名称|名$|[0-9０-９\-ー・\s])/i.test(v))return false;
   if(/(都|道|府|県).*(市|区|町|村|郡)|丁目|番地|[0-9０-９]+[-－ー][0-9０-９]+|〒/.test(v)&&!new RegExp("(?:"+FAC+")$").test(v))return false; // 住所
   if(/^(?:[ァ-ヶー]|[一-龥ぁ-んA-Za-z0-9・ー\-&＆（）()\s]){2,25}$/.test(v)===false)return false;
-  if(/^[ぁ-ん]+$/.test(v)&&v.length>4)return false;                          // ひらがなだけの長い塊は文章
+  if(/^[ぁ-ん]+$/.test(v)&&v.length>4)return false;
+  { const mm=v.match(new RegExp("^(.*?)(?:"+FAC+")$")); if(mm&&mm[1].replace(/[\s・]/g,"").length<2)return false; }   // 「合病院」のように頭が欠けた断片                          // ひらがなだけの長い塊は文章
   return true;
 }
 const hasFac=v=>new RegExp("(?:"+FAC+")").test(v);
@@ -325,7 +326,7 @@ function parseName(raw){
   const lines=raw.split(/\n/).map(clean).filter(Boolean);
   const STOP="派遣先責任者|所在地|住所|〒|電話|TEL|部署|組織単位|業務内容|就業日|就業時間|就業の?場所|派遣期間|契約期間|時給|日給|交通費|事業所名|派遣元|休憩|休日|"+ROLE;
   const tidy=v=>{
-    v=v.replace(/^[\s:：・\-】\]）)」』]+/,"").replace(/^(?:事業所、?部署名|事業所名?|部署名|名称)[\s:：]*/,"").split(new RegExp("(?:"+STOP+"|[（(\\[【])"))[0];
+    v=v.replace(/^[\s:：・\-】\]）)」』]+/,"").replace(/^(?:派[遣遺]先|就業[先場]所?|勤務[先地]|事業所、?部署名|事業所名?|部署名|名称)[\s:：]*/,"").split(new RegExp("(?:"+STOP+"|[（(\\[【])"))[0];
     v=v.replace(/[\s:：]+$/,"").trim();
     const cutFac=x=>{const r=new RegExp("("+FAC+")","g"),m=r.exec(x);if(!m)return x;let e=m.index+m[0].length,n;
       while((n=x.slice(e).match(new RegExp("^(?:"+FAC+")"))))e+=n[0].length;return x.slice(0,e)};
@@ -338,7 +339,7 @@ function parseName(raw){
     return null;
   };
   const looksPerson=v=>!hasFac(v)&&(/^[一-龥]{2,4}$/.test(v)||/^[ァ-ヶー]{2,6}$/.test(v)&&false);
-  const labels=["派遣先(?!責任者|指揮|担当|管理|苦情|連絡)(?:事業所)?(?:名称|名)?","就業の?場所","勤務先","就業先(?:事業所)?(?:名称|名)?","事業所、部署名|派遣就業の場所|施設名|病院名|医療機関名|勤務地"];
+  const labels=["派[遣遺]先(?!責任者|指揮|担当|管理|苦情|連絡)(?:事業所)?(?:名称|名)?","就業の?場所","勤務先","就業先(?:事業所)?(?:名称|名)?","事業所、部署名|派遣就業の場所|施設名|病院名|医療機関名|勤務地"];
   const cands=[];
   for(const L of labels){
     const re=new RegExp("(?:"+L+")\\s*[:：]?\\s*(.*)$");
@@ -361,7 +362,7 @@ function parseName(raw){
    例：2026年12月21日、22日 / 2026年12月1(火),3(木),4(金) / 12/1(火) 12/3(木) */
 function countDates(raw){
   const t=norm(raw),WD="月火水木金土日",JS="日月火水木金土",DAY=864e5;
-  const RE=/(?:(?:令和(\d{1,2})|(\d{4}))年)?(\d{1,2})月(\d{1,2})(?:日|(?=[（(][月火水木金土日]))|(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})|(?<![\d\/])(\d{1,2})\/(\d{1,2})(?=[（(][月火水木金土日])|(?:(?<=[,・)）])(\d{1,2})(?:日(?![間\d])|(?=[（(][月火水木金土日]))|(?<=日)(\d{1,2})日(?!間|\d{1,2}[時:：円分]))/g;
+  const RE=/(?:(?:令和(\d{1,2})|(\d{4}))年)?(\d{1,2})月(\d{1,2})(?:日|(?=[（(][月火水木金土日]))|(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})|(?<![\d\/])(\d{1,2})\/(\d{1,2})(?=[（(][月火水木金土日])|(?:(?<=[,・.．､)）])(\d{1,2})(?:日(?![間\d])|(?=[（(][月火水木金土日]))|(?<=日)(\d{1,2})日(?!間|\d{1,2}[時:：円分]))/g;
   const ctx={y:new Date().getFullYear(),m:null},toks=[];
   for(const m of t.matchAll(RE)){
     let y=null,mo,d;
@@ -379,7 +380,7 @@ function countDates(raw){
     toks.push({t:+dt,s:m.index,e});
   }
   const PAR="(?:[（(][月火水木金土日][)）])?";
-  const GAP=new RegExp("^"+PAR+"(?:[,・]|と|及び|および)?"+PAR+"$"),RNG=new RegExp("^"+PAR+"(?:-|から|~|まで)$");
+  const GAP=new RegExp("^"+PAR+"(?:[,・.．､]|と|及び|および)?"+PAR+"$"),RNG=new RegExp("^"+PAR+"(?:-|から|~|まで)$");
   const groups=[];
   for(let i=0;i<toks.length;){
     const g={segs:[],s:toks[i].s,e:toks[i].e};
@@ -450,6 +451,7 @@ function countDates(raw){
 }
 
 function parseDoc(raw){
+  raw=String(raw||"").normalize("NFKC");
   const t=norm(raw),out={},log=[],notes=[];
   const nm=parseName(raw);if(nm){out.name=nm;log.push(`派遣先 ${nm}`)}
   const first=(re,ok)=>{for(const x of t.matchAll(re)){const v=+x[1];if(ok(v))return v}return null};
@@ -508,6 +510,7 @@ function parseDoc(raw){
   }
   // 交通費
   m=t.match(/(?:交通費|通勤手当|通勤費|交通手当)(?:(?!時給|時間給|日給|賃金|就業|勤務|派遣|業務|休憩)[^\d]){0,30}?(?:(日額|1日|一日|月額|月)[^\d]{0,8})?(\d{2,6})円/);
+  if(!m&&/交通費|通勤|交通手当/.test(t))m=t.match(/(?:実費|支給|上限|限度)[^\d\n]{0,14}?(?:(日額|1日|一日|月額|月)[^\d\n]{0,6})?(\d{3,5})円/);
   if(m){
     out.fare=+m[2];
     out.fareType=/月/.test(m[1]||"")?"month":/日/.test(m[1]||"")?"day":null;
@@ -529,7 +532,7 @@ function addDocSite({out}){
   return idx;
 }
 function docReport(label,res,raw){
-  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><div class="raw">${esc(raw&&raw.trim()?raw.trim():"（文字を読み取れませんでした）")}</div></details>`;
+  const rawHtml=`<details style="margin-top:6px"><summary>読み取った元の文章</summary><div class="raw">${esc(raw&&raw.trim()?raw.normalize("NFKC").trim():"（文字を読み取れませんでした）")}</div></details>`;
   const {out,log,notes}=res,idx=addDocSite(res);
   if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。${rawHtml}</div>`;
   const miss=[];
@@ -586,12 +589,18 @@ async function prepImage(file){
     return cv;
   }catch(e){return file}
 }
-async function ocr(img){const w=await getOcr();return (await w.recognize(img)).data.text}
+let curPsm=null;
+/* psm: "3"=レイアウト自動判定（表・枠線のある書類向き） / "4"=1列として読む / "11"=ばらばらの文字を拾う */
+async function ocr(img,psm){
+  const w=await getOcr();psm=String(psm||"3");
+  if(curPsm!==psm){await w.setParameters({tessedit_pageseg_mode:psm,preserve_interword_spaces:"1"});curPsm=psm}
+  return (await w.recognize(img)).data.text;
+}
 const isPdfFile=f=>f.type==="application/pdf"||/\.pdf$/i.test(f.name);
 const jaCount=t=>(t.match(/[぀-ヿ一-鿿]/g)||[]).length;
 /* mode: "auto"=PDFの文字情報を優先 / "ocr"=画像として読む */
-async function readFile(file,say,mode){
-  if(!isPdfFile(file)){say("拡大して読み取り中…");return ocr(await prepImage(file))}
+async function readFile(file,say,mode,psm){
+  if(!isPdfFile(file)){say("拡大して読み取り中…");return ocr(await prepImage(file),psm)}
   const lib=await getPdfjs();
   const pdf=await lib.getDocument({data:await file.arrayBuffer(),
     cMapUrl:PDFJS+"../cmaps/",cMapPacked:true,standardFontDataUrl:PDFJS+"../standard_fonts/"}).promise;
@@ -602,11 +611,12 @@ async function readFile(file,say,mode){
       for(let i=1;i<=pages;i++){
         say(`PDFの文字を取り出し中…（${i}/${pages}ページ）`);
         const tc=await (await pdf.getPage(i)).getTextContent();
-        let y=null;
+        let y=null,endX=null;
         for(const it of tc.items){
-          const yy=it.transform[5];
-          if(y!==null&&Math.abs(yy-y)>2)text+="\n";else if(y!==null&&it.str&&!/\s$/.test(text))text+=" ";
-          text+=it.str;y=yy;
+          const yy=it.transform[5],x=it.transform[4],fs=Math.abs(it.transform[0])||it.height||10;
+          if(y!==null&&Math.abs(yy-y)>2)text+="\n";
+          else if(y!==null&&it.str&&endX!==null&&x-endX>fs*0.3&&!/\s$/.test(text))text+=" ";   // 文字の間が離れている所だけ空白
+          text+=it.str;y=yy;endX=x+(it.width||0);
         }
         text+="\n";
       }
@@ -618,7 +628,7 @@ async function readFile(file,say,mode){
       const page=await pdf.getPage(i),vp=page.getViewport({scale:2.5});
       const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
       await page.render({canvasContext:cv.getContext("2d"),viewport:vp,background:"#fff"}).promise;
-      text+=await ocr(cv)+"\n";
+      text+=await ocr(cv,psm)+"\n";
     }
     return text;
   }finally{try{pdf.destroy()}catch(e){}}
@@ -636,12 +646,16 @@ $("photo").addEventListener("change",async e=>{
       ocrLog=m=>{if(m.status==="recognizing text"){bar.style.width=(5+(base+m.progress*span)*95)+"%";say("読み取り中… "+Math.round(m.progress*100)+"%")}else say("日本語データを準備中…")};
       say("準備中…");bar.style.width=(5+base*95)+"%";
       try{
-        let raw=await readFile(files[i],say),res=parseDoc(raw);
         const useful=r=>r.out.name||["rate","hours","days","fare"].some(k=>r.out[k]!=null);
-        if(isPdfFile(files[i])&&!useful(res)){                 // 文字情報から何も取れないPDFは画像として読み直す
-          say("PDFを画像として読み直し中…");
-          const raw2=await readFile(files[i],say,"ocr"),res2=parseDoc(raw2);
-          if(useful(res2)||!raw.trim()){raw=raw2;res=res2}
+        const score=r=>(r.out.name?1:0)+["rate","hours","days","fare"].filter(k=>r.out[k]!=null).length;
+        // 読み方を順に試して、いちばん多く項目が取れたものを採用（PDFは文字情報→画像→別レイアウト、写真は自動判定→1列）
+        const tries=isPdfFile(files[i])?[["auto","3"],["ocr","3"],["ocr","4"]]:[["ocr","3"],["ocr","4"]];
+        let raw="",res=null;
+        for(const [mode,psm] of tries){
+          if(res&&score(res)>=4)break;
+          if(res)say("読み方を変えて読み直し中…");
+          const r2=await readFile(files[i],say,mode,psm),p2=parseDoc(r2);
+          if(!res||score(p2)>score(res)||(!raw.trim()&&r2.trim())){raw=r2;res=p2}
         }
         html+=docReport(files[i].name,res,raw);
       }
