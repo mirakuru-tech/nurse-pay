@@ -417,6 +417,7 @@ function countDates(raw){
   // 各グループを「就業日 / 除外 / 期間 / 不明」に分類（直前の項目名のうち一番近いもの）
   const POS=/就業予定日|勤務予定日|就労予定日|就労日|就業日|勤務日|出勤日|稼働日|派遣日|就業日時|勤務日時|シフト|日程/g;
   const NEG=/交付|作成|発行|締結|契約日|契約締結|明示日|通知日|記載日|生年月日|生年|有効|期限|満了|締切|提出|回答|返信|記入|更新|抵触|開始日|終了日|入社|適用|改定|現在|出力|印刷|登録|受付|承認|申請|請求|支払|振込|締日/g;
+  const OFFDAY=/休み|休日|公休|休業|非稼働|稼働なし|出勤なし|就業なし|勤務なし|お休|OFF|off|定休|祝日/;
   const LINENEG=/交付|作成|発行|出力|印刷|締結|登録|受付|承認|申請|更新日|生年月日|支払|振込|請求|締日|抵触/;
   const PER=/期間/g;
   const last=(re,str)=>{let r=-1,m;re.lastIndex=0;while((m=re.exec(str)))r=m.index+m[0].length;return r};
@@ -428,14 +429,22 @@ function countDates(raw){
     const kind=/^(?:付|交付|作成|発行|締結|期限|限り|満了|以降|以前|現在)/.test(after)?"neg":
       Math.max(p,n,r)<0?"neutral":(p>=n&&p>=r)?"pos":(r>=n)?"per":"neg";
     g.kind=kind;
+    // 「就業日」の見出しの下に日付の行が続く表：前の日付が就業日で、間に別の項目名がなければ同じ扱い
+    const pv=groups[groups.indexOf(g)-1];
+    if(kind==="neutral"&&pv&&pv.kind==="pos"&&g.s-pv.e<=70){
+      const between=t.slice(pv.e,g.s);
+      if(last(POS,between)<0&&last(NEG,between)<0&&last(PER,between)<0)g.kind="pos";
+    }
     g.line=t.slice(0,g.s).split("\n").length-1;
     const ls=t.lastIndexOf("\n",g.s-1)+1,le=(t.indexOf("\n",g.e)+1||t.length+1)-1;
     g.src=t.slice(ls,Math.min(le,ls+60));
+    g.off=OFFDAY.test(t.slice(ls,le).replace(/休憩/g,""));
     if(g.kind==="neutral"&&LINENEG.test(g.src))g.kind="neg";   // 同じ行に「作成」「出力」「支払」などがある日付は就業日ではない
     g.alone=t.slice(ls,g.s).replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z]/g,"")===""&&t.slice(g.e,le).replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z]/g,"").length<=2;   // その行が日付だけ
   }
   const periods=[],work=new Map();
   const addDays=(a,b,src)=>{for(let x=a;x<=b;x+=DAY)if(!work.has(x))work.set(x,src)};
+  groups.forEach(g=>{if(g.off&&g.segs.length===1&&g.segs[0][0]===g.segs[0][1])g.kind="neg"});   // 「12/26(土) 休み」のように1日だけの行で休みと書かれている日付は除く
   let use=groups.filter(g=>g.kind==="pos");
   if(!use.length){
     use=groups.filter(g=>g.kind==="neutral");
