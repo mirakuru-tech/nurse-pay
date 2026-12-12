@@ -412,10 +412,37 @@ function weekdaySpec(raw){
   return null;
 }
 
+/* ---------- 日程の表：「23 60分 … 09:00-18:00 … 水」のように、行頭が日、行末（または日の直後）が曜日の行 ----------
+   「2026年12月分」などの月と曜日が全部合う行だけを就業日とみなす（偶然の一致を避けるため2行以上） */
+function scheduleRows(raw){
+  const t=norm(raw),rows=[];
+  for(const ln0 of String(raw).normalize("NFKC").split("\n")){
+    const ln=norm(ln0.trim().replace(/^(\d{1,2})[ \t]+/,"$1\u0001"));   // 行頭の日の後ろの空白だけ手がかりに使う
+    const m=ln.match(/^(\d{1,2})(?:\u0001|(?=[（(][月火水木金土日]))(.*)$/);if(!m)continue;
+    const d=+m[1];if(d<1||d>31)continue;
+    const w=m[2].match(/^[（(]?([月火水木金土日])[)）]?(?![一-龥])/)||(m[2].length>=4&&m[2].match(/([月火水木金土日])$/));
+    if(w)rows.push({d,wd:w[1],line:ln.replace("\u0001"," ")});
+  }
+  if(rows.length<2)return null;
+  const cand=new Map();
+  for(const x of t.matchAll(/(\d{4})年(\d{1,2})月/g))cand.set(x[1]+"-"+x[2],[+x[1],+x[2]]);
+  let best=null;
+  for(const [y,mo] of cand.values()){
+    const ok=rows.filter(r=>{const dt=new Date(Date.UTC(y,mo-1,r.d));return dt.getUTCMonth()===mo-1&&"日月火水木金土"[dt.getUTCDay()]===r.wd});
+    if(ok.length>=2&&ok.length>=rows.length*0.75&&(!best||ok.length>best.rows.length))best={y,mo,rows:ok};
+  }
+  return best;
+}
 /* ---------- 日付から就業日の日数を数える ----------
    例：2026年12月21日、22日 / 2026年12月1(火),3(木),4(金) / 12/1(火) 12/3(木) */
 function countDates(raw){
   const t=norm(raw),WD="月火水木金土日",JS="日月火水木金土",DAY=864e5;
+  const sr=scheduleRows(raw);
+  if(sr){
+    const seen=new Set(),dates=[];
+    sr.rows.forEach(r=>{if(seen.has(r.d))return;seen.add(r.d);dates.push({ms:Date.UTC(sr.y,sr.mo-1,r.d),label:sr.mo+"/"+r.d+"("+r.wd+")",src:"日程の表："+r.line.slice(0,40),on:true})});
+    return {dates,count:dates.length,msg:`${sr.mo}月の就業日 ${dates.length}日（日程の表の行：${dates.map(d=>d.label.replace(/\(.\)/,"")).join("、")}）`};
+  }
   const PAR="(?:[（(][月火水木金土日][)）])?";
   const GAP=new RegExp("^"+PAR+"(?:[,・.．､]|と|及び|および)?"+PAR+"$"),RNG=new RegExp("^"+PAR+"(?:-|から|~|まで)$");
   const WDP="(?=[（(][月火水木金土日][)）])";
@@ -583,7 +610,11 @@ function parseDoc(raw){
         const G="(?:(?!就業|勤務|時給|時間給|日給|交通|賃金|派遣|業務|休日|時間外|始業|終業)[^\\d]){0,12}?";
         const m1=t.match(new RegExp("休憩"+G+"(\\d{1,3})[^\\d]{0,2}分")),m2=t.match(new RegExp("休憩"+G+"(\\d(?:\\.\\d+)?)[^\\d]{0,2}時間"));
         const m3=t.match(/(\d{1,3})分[^\d]{0,3}(?:の)?休憩/);
+        let tb=0;
+        {const sr=scheduleRows(raw);if(sr){const c=new Map();sr.rows.forEach(r=>[...r.line.matchAll(/(\d{1,3})分/g)].map(z=>+z[1]).filter(z=>z>=30&&z<=120).forEach(z=>c.set(z,(c.get(z)||0)+1)));
+          let bc=0;c.forEach((n,z)=>{if(n>bc||(n===bc&&z>tb)){bc=n;tb=z}})}}
         if(m1)b=+m1[1];else if(m2)b=+m2[1]*60;else if(m3)b=+m3[1];
+        else if(tb){b=tb;notes.push(`休憩 ${tb}分は日程の表から読みました。`)}
         else{
           // 休憩が書類から読めない時は、法定の最低休憩（6h超45分・8h超60分）で計算し、注意を出す
           b=mins>480?60:mins>360?45:0;
@@ -636,7 +667,7 @@ function parseDoc(raw){
     if(/有.{0,3}無|無.{0,3}有|あり.{0,3}なし/.test(seg))return null;       // 「有・無」と選択肢が並んでいるだけ
     return neg&&!pos?"no":pos&&!neg?"yes":neg&&seg.indexOf("×")>=0?"no":null;
   };
-  const em=flag("雇用保険"),sh=flag("(?:社会保険|健康保険)(?:[（(][^）)\\n]{0,12}[）)])?");
+  const em=flag("雇用保険"),sh=flag("健康保険")??flag("厚生年金")??flag("社会保険(?:[（(][^）)\\n]{0,12}[）)])?");
   if(em){out.emp=em;log.push("雇用保険："+(em==="yes"?"あり":"なし"))}
   if(sh){out.sha=sh;log.push("社会保険（健保・厚年）："+(sh==="yes"?"加入":"加入なし"))}
   return {out,log,notes,dates};
