@@ -66,6 +66,11 @@ tr.minus td:last-child{color:var(--warn)}
 .site .del{flex:none;width:46px;font:inherit;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--sub)}
 .raw{white-space:pre-wrap;word-break:break-all;font:12px/1.5 ui-monospace,Menlo,monospace;max-height:220px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0;user-select:text}
 .chip{font:inherit;font-size:13px;padding:6px 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--sub);margin:3px 3px 3px 0}
+.cal{margin-top:12px}.cal summary{cursor:pointer;color:var(--accent);font-weight:600}
+.calhd{display:flex;justify-content:space-between;align-items:center;margin:8px 0}.calhd button{font:inherit;font-size:18px;padding:4px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
+.calgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.calgrid .wd{font-size:12px;color:var(--sub)}
+.calgrid .cd{font:inherit;padding:10px 0;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:inherit}
+.calgrid .cd[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .chip[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 #prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
 #prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
@@ -84,7 +89,7 @@ tr.minus td:last-child{color:var(--warn)}
       <button type="button" data-v="haken" aria-pressed="true">派遣<br>(長期・月ぎめ)</button>
       <button type="button" data-v="tanpatsu" aria-pressed="false">単発<br>(日雇い)</button>
     </div>
-    <label style="margin-top:12px">社会保険（健保・厚生年金）</label>
+    <label style="margin-top:12px" id="shaLabel">社会保険（健保・厚生年金）</label>
     <div class="seg two" id="shaSeg">
       <button type="button" data-v="yes" aria-pressed="true">加入している</button>
       <button type="button" data-v="no" aria-pressed="false">加入していない</button>
@@ -155,12 +160,16 @@ const $=id=>document.getElementById(id);
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
 const DEF={dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
 function modeHint(){
-  const t=state.mode==="tanpatsu",sha=state.sha==="yes";
-  if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・雇用保険・所得税（月額表）を引きます。";
-  return t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算だけを引きます。":"社会保険なしの派遣：雇用保険（条件を満たす場合）と所得税を引きます。";
+  const t=state.mode==="tanpatsu",sha=anySha();
+  const multi=state.sites.length>1?"（派遣先が複数のときは、健康保険・厚生年金は選んだ1か所分だけ引きます）":"";
+  if(sha)return (t?"単発でも社会保険に入っている場合：":"")+"健康保険・厚生年金・所得税（月額表）を引き、雇用保険は「あり」にした派遣先の分だけ引きます。"+multi;
+  return (t?"社会保険なしの単発：日額表(丙欄)で源泉徴収の概算を引きます。":"社会保険なし：所得税を引きます。")+"雇用保険は「あり」にした派遣先の分だけ引きます。"+multi;
 }
-const effEmp=s=>s.emp||((state.sha==="yes"||state.mode!=="tanpatsu")?"yes":"no");   // 雇用保険：未選択なら働き方に合わせた初期値
-const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day"});
+const effEmp=s=>s.emp||"no";   // 雇用保険：書類に書いてあれば自動で選ぶ。分からなければ「なし」（勝手に引かない）
+/* 健康保険・厚生年金：派遣先が1つなら上の「社会保険」、2つ以上ならどれか1つの派遣先だけ */
+const effSha=(s)=>state.sites.length>1?s.sha==="yes":state.sha==="yes";
+const anySha=()=>state.sites.some(effSha);
+const newSite=()=>({id:"s"+Math.random().toString(36).slice(2,9),name:"",payType:"hour",rate:"",hours:"",days:"",fare:"",fareType:"day",emp:"",sha:""});
 const state={mode:"haken",sha:"yes",sites:[newSite()]};
 
 function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
@@ -202,13 +211,14 @@ function calc(){
   const rH=val("rHealth")/100,rP=val("rPension")/100,rE=val("rEmp")/100;
 
   const rows=[];
-  let pay=0,farePay=0,workHours=0,tanTax=0,empBase=0;
+  let pay=0,farePay=0,workHours=0,tanTax=0,empBase=0,shaBase=0;
   sites.forEach((s,i)=>{
     const rate=n0(s.rate),hours=n0(s.hours),days=n0(s.days),fare=n0(s.fare);
     const p=s.payType==="day"?rate*days:rate*hours*days;
     const f=s.fareType==="day"?fare*days:fare;
     pay+=p;farePay+=f;workHours+=hours*days;
     if(effEmp(s)==="yes")empBase+=p+f;
+    if(effSha(s))shaBase+=p+f;
     if(days>0)tanTax+=dailyWithholding(p/days)*days;
     rows.push([(s.name||"派遣先"+(i+1))+(sites.length>1?"":"（基本給）"),p,"b"]);
     rows.push([(sites.length>1?"　└ ":"")+"交通費",f,"b"]);
@@ -217,8 +227,8 @@ function calc(){
   rows.push(["月の総支給",gross,"total"]);
 
   let health=0,pension=0,emp=0,tax=0;
-  const sha=state.sha==="yes",tan=state.mode==="tanpatsu";
-  if(sha){health=gross*rH;pension=gross*rP}
+  const sha=anySha(),tan=state.mode==="tanpatsu";
+  if(sha){health=shaBase*rH;pension=shaBase*rP}
   emp=empBase*rE;                                   // 雇用保険は、あり にした派遣先の分だけ
   health=Math.round(health);pension=Math.round(pension);emp=Math.round(emp);
   const social=health+pension+emp;
@@ -229,7 +239,7 @@ function calc(){
   if(health)rows.push(["健康保険",-health,"m"]);
   if(pension)rows.push(["厚生年金",-pension,"m"]);
   if(emp)rows.push(["雇用保険",-emp,"m"]);
-  rows.push(["所得税（源泉）",-tax,"m"]);
+  rows.push(["所得税（源泉）",tax?-tax:0,"m"]);
   if(resi)rows.push(["住民税",-resi,"m"]);
   rows.push(["手取りの目安",net,"total"]);
   if(workHours>0)rows.push(["手取りを実働時間で割ると",net/workHours,"sub","/h"]);
@@ -241,22 +251,31 @@ function render(){
   if(r.demo){
     $("tbl").innerHTML='<tr><td colspan="2" style="color:var(--sub);text-align:center;padding:14px 0">派遣先の条件を入れると、ここに月の目安が出ます</td></tr>';
     $("barGross").textContent="—";$("barNet").textContent="—";$("demo").hidden=true;
-    $("modeHint").textContent=modeHint();save();return;
+    $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=state.sites.length>1;save();return;
   }
   $("tbl").innerHTML=r.rows.map(([l,v,k,s])=>{
     const cls=k==="total"?"total":k==="m"?"minus":k==="sub"?"sub":"";
-    const t=v<0?"−"+yen(-v):yen(v)+(s||"");
+    const t=v<0?"−"+yen(-v):yen(Math.abs(v))+(s||"");
     return `<tr class="${cls}"><td>${esc(l)}</td><td>${t}</td></tr>`;
   }).join("");
   $("barGross").textContent=yen(r.gross);
   $("barNet").textContent=yen(r.net);
   $("demo").hidden=!r.demo;
-  $("modeHint").textContent=modeHint();
+  $("modeHint").textContent=modeHint();$("shaSeg").hidden=$("shaLabel").hidden=state.sites.length>1;
   save();
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 /* ---------- 派遣先カード ---------- */
+const WDN="日月火水木金土";
+function calOf(s){if(!s.cal){const d=new Date();s.cal={y:d.getFullYear(),m:d.getMonth()+1,on:[],open:false}}return s.cal}
+function calHtml(s){
+  const c=calOf(s),first=new Date(Date.UTC(c.y,c.m-1,1)).getUTCDay(),dim=new Date(Date.UTC(c.y,c.m,0)).getUTCDate();
+  let h=`<div class="calhd"><button type="button" data-cm="-1" aria-label="前の月">‹</button><b>${c.y}年${c.m}月</b><button type="button" data-cm="1" aria-label="次の月">›</button></div><div class="calgrid">`+[...WDN].map(w=>`<span class="wd">${w}</span>`).join("");
+  for(let i=0;i<first;i++)h+="<span></span>";
+  for(let d=1;d<=dim;d++)h+=`<button type="button" class="cd" data-cd="${d}" aria-pressed="${c.on.includes(d)}">${d}</button>`;
+  return h+`</div><p class="hint">選んだ日：${c.on.length}日（月の勤務日数に入ります）</p>`;
+}
 function buildSites(){
   const list=$("sites");
   list.innerHTML=state.sites.map((s,i)=>{
@@ -273,6 +292,9 @@ function buildSites(){
       ${seg("fareType",[["day","1日あたり"],["month","月の合計"]])}
       <label style="margin-top:12px">この派遣先の雇用保険</label>
       ${seg("emp",[["yes","あり"],["no","なし"]],effEmp(s))}
+      <p class="hint">書類に書いてあれば自動で選びます。書かれていなければ「なし」です。</p>
+      ${state.sites.length>1?`<label style="margin-top:12px">この派遣先で健康保険・厚生年金に入っている</label>${seg("sha",[["yes","入っている"],["no","入っていない"]],effSha(s)?"yes":"no")}<p class="hint">健康保険は複数の派遣先のうち1か所だけです（1か所を選ぶと他は「入っていない」になります）。</p>`:""}
+      <details class="cal" ${s.cal&&s.cal.open?"open":""}><summary>📅 勤務する日をカレンダーで選ぶ</summary>${calHtml(s)}</details>
     </div>`;
   }).join("");
 }
@@ -283,11 +305,21 @@ $("sites").addEventListener("input",e=>{
 $("sites").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
   const i=+b.closest(".site").dataset.i;
+  if(b.dataset.cd||b.dataset.cm){
+    const st=state.sites[i],c=calOf(st);c.open=true;
+    if(b.dataset.cm){c.m+=+b.dataset.cm;if(c.m>12){c.m=1;c.y++}if(c.m<1){c.m=12;c.y--}c.on=[]}
+    else{const d=+b.dataset.cd,k=c.on.indexOf(d);if(k<0)c.on.push(d);else c.on.splice(k,1);st.days=String(c.on.length)}
+    buildSites();render();return}
   if(b.classList.contains("del")){state.sites.splice(i,1);buildSites();render();return}
   const seg=b.closest("[data-seg]");
-  if(seg){state.sites[i][seg.dataset.seg]=b.dataset.v;buildSites();render()}
+  if(seg){
+    const k=seg.dataset.seg;state.sites[i][k]=b.dataset.v;
+    if(k==="sha"&&b.dataset.v==="yes")state.sites.forEach((x,j)=>{if(j!==i)x.sha="no"});   // 健康保険は1か所だけ
+    buildSites();render()}
 });
-$("addSite").addEventListener("click",()=>{state.sites.push(newSite());buildSites();render();
+$("addSite").addEventListener("click",()=>{
+  if(state.sites.length===1&&state.sha==="yes"&&!state.sites[0].sha)state.sites[0].sha="yes";   // 2か所目を足したら、今の社保は1か所目に付ける
+  state.sites.push(newSite());buildSites();render();
   const last=$("sites").lastElementChild;last.scrollIntoView({block:"center",behavior:"smooth"})});
 
 /* 保存（この端末のみ） */
@@ -339,7 +371,7 @@ function parseName(raw){
   const lines=raw.split(/\n/).map(clean).filter(Boolean);
   const STOP="派遣先責任者|所在地|住所|〒|電話|TEL|部署|組織単位|業務内容|就業日|就業時間|就業の?場所|派遣期間|契約期間|時給|日給|交通費|事業所名|派遣元|休憩|休日|"+ROLE;
   const tidy=v=>{
-    v=v.replace(/^[\s:：・\-】\]）)」』]+/,"").replace(/^(?:派[遣遺]先|就業[先場]所?|勤務[先地]|事業所、?部署名|事業所名?|部署名|名称)[\s:：]*/,"").split(new RegExp("(?:"+STOP+"|[（(\\[【])"))[0];
+    v=v.replace(/^[^A-Za-z0-9ぁ-んァ-ヶ一-龥]+/,"").replace(/^[\s:：・\-】\]）)」』]+/,"").replace(/^(?:派[遣遺]先|就業[先場]所?|勤務[先地]|事業所、?部署名|事業所名?|部署名|名称)[\s:：]*/,"").split(new RegExp("(?:"+STOP+"|[（(\\[【])"))[0];
     v=v.replace(/[\s:：]+$/,"").trim();
     const cutFac=x=>{const r=new RegExp("("+FAC+")","g"),m=r.exec(x);if(!m)return x;let e=m.index+m[0].length,n;
       while((n=x.slice(e).match(new RegExp("^(?:"+FAC+")"))))e+=n[0].length;return x.slice(0,e)};
@@ -368,7 +400,11 @@ function parseName(raw){
     const f=ln.length<=30&&(ln.match(new RegExp("^([^\\s（()）、。,:：]{1,18}?(?:"+FAC+"))"))||ln.match(new RegExp("(?:^|\\s)([^\\s（()）、。,:：]{1,18}?(?:"+FAC+"))")));
     if(f){const v=tidy((f[1]||f[0]).trim());if(v)return v}
   }
-  return cands.find(v=>!looksPerson(v))||null;
+  const fl=cands.find(v=>!looksPerson(v));if(fl)return fl;
+  for(const ln of lines){                                                      // 長い行の中の施設名（OCRで項目名が崩れた場合）
+    for(const f of ln.replace(/\s+/g,"").matchAll(new RegExp("[ァ-ヶー一-龥A-Za-z0-9]{2,14}(?:"+FAC+")","g"))){const v=tidy(f[0]);if(v)return v}
+  }
+  return null;
 }
 
 /* 曜日の指定から就業する曜日を求める：「月〜金」「月・水・金」「土日祝休み」「休日：土・日」など */
@@ -516,7 +552,8 @@ function countDates(raw){
       return {dates,count:c,msg:`${label}のうち${mon}月の ${[...spec].join("")}曜 → ${c}日`};
     }
     if(w){const c=Math.round(n*+w[1]/7);return {dates:mk(()=>false),count:c,msg:`${label}のうち${mon}月 ${n}日間 × 週${w[1]}日 → およそ${c}日（日付を選ぶと正確になります）`}}
-    if(n<=7)return {dates:mk(()=>true),count:n,msg:`${label}（${n}日間）をそのまま日数にしました（休みの日は日付をタップして外してください）`};
+    if(n<=14){const dts=mk(ms=>{const g=new Date(ms).getUTCDay();return g!==0&&g!==6}),c=dts.filter(d=>d.on).length;
+      return {dates:dts,count:c,msg:`${label}：曜日の指定が書かれていないので、土日を除いた平日を数えました → ${c}日（祝日や休みの日は、日付をタップして外してください）`}}
     return {dates:mk(()=>false),count:null,msg:`${label}を見つけましたが、就業日が分からないので日数は入れていません（下の日付から選べます）`};
   }
   return null;
@@ -603,14 +640,36 @@ function parseDoc(raw){
     if(!out.fareType){out.fareType=out.fare>=3000?"month":"day"}
     log.push(`交通費 ${out.fare.toLocaleString()}円（${out.fareType==="day"?"1日":"月"}）`);
   }
+  const flag=lab=>{
+    const mm=t.match(new RegExp(lab+"((?:(?!保険|年金)[^\\n]){0,14})"));if(!mm)return null;
+    const seg=mm[1].replace(/未加入|非加入|加入なし|加入しない|加入無/g,"×");
+    const neg=/×|なし|無|適用除外|対象外/.test(seg),pos=/加入|有|あり|○|適用/.test(seg);
+    if(/有.{0,3}無|無.{0,3}有|あり.{0,3}なし/.test(seg))return null;       // 「有・無」と選択肢が並んでいるだけ
+    return neg&&!pos?"no":pos&&!neg?"yes":neg&&seg.indexOf("×")>=0?"no":null;
+  };
+  const em=flag("雇用保険"),sh=flag("(?:社会保険|健康保険)(?:[（(][^）)\\n]{0,12}[）)])?");
+  if(em){out.emp=em;log.push("雇用保険："+(em==="yes"?"あり":"なし"))}
+  if(sh){out.sha=sh;log.push("社会保険（健保・厚年）："+(sh==="yes"?"加入":"加入なし"))}
   return {out,log,notes,dates};
 }
 /* 読み取り結果を派遣先1件として追加（空の派遣先があればそこに入れる） */
-function addDocSite({out}){
+function addDocSite({out,dates}){
   if(!(out.name||["rate","hours","days","fare"].some(k=>out[k]!=null)))return -1;
   let idx=state.sites.findIndex(x=>isEmpty(x)&&!x.name);
-  if(idx<0){state.sites.push(newSite());idx=state.sites.length-1}
+  if(idx<0){
+    if(state.sites.length===1&&state.sha==="yes"&&!state.sites[0].sha)state.sites[0].sha="yes";
+    state.sites.push(newSite());idx=state.sites.length-1}
   const site=state.sites[idx];
+  site.emp=out.emp||"";                                   // 書類に雇用保険の記載がなければ「なし」に戻す
+  if(out.sha){
+    if(state.sites.length===1)state.sha=out.sha;
+    else{site.sha=out.sha;if(out.sha==="yes")state.sites.forEach((x,j)=>{if(j!==idx)x.sha="no"})}
+    $("shaSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state.sha));
+  }
+  if(dates&&dates.length){
+    const ons=dates.filter(d=>d.on),ref=new Date((ons[0]||dates[0]).ms);
+    site.cal={y:ref.getUTCFullYear(),m:ref.getUTCMonth()+1,open:true,on:ons.map(d=>new Date(d.ms)).filter(d=>d.getUTCFullYear()===ref.getUTCFullYear()&&d.getUTCMonth()===ref.getUTCMonth()).map(d=>d.getUTCDate())};
+  }
   if(out.name)site.name=out.name;
   if(out.payType)site.payType=out.payType;
   ["rate","hours","days","fare"].forEach(k=>{if(out[k]!=null)site[k]=String(out[k])});
@@ -619,7 +678,7 @@ function addDocSite({out}){
 }
 function datesHtml(site,dates){
   if(!dates||!dates.length)return "";
-  const chips=dates.map((d,i)=>`<button type="button" class="chip" aria-pressed="${d.on}" title="${esc(d.src)}">${esc(d.label)}</button>`).join("");
+  const chips=dates.map((d,i)=>`<button type="button" class="chip" aria-pressed="${d.on}" data-ms="${d.ms}" title="${esc(d.src)}">${esc(d.label)}</button>`).join("");
   const bySrc=new Map();dates.forEach(d=>{const a=bySrc.get(d.src)||[];a.push(d.label);bySrc.set(d.src,a)});
   const srcs=[...bySrc].map(([src,ls])=>`<li>${esc(ls.slice(0,4).join("、")+(ls.length>4?" ほか"+(ls.length-4)+"日":""))} ← <span style="opacity:.8">${esc(src)}</span></li>`).join("");
   return `<div class="dates" data-site="${esc(site.id)}" style="margin-top:8px"><div>数えた日付（タップで入れる／外す。日数に反映されます）</div>${chips}<details style="margin-top:4px"><summary>日付の出どころ</summary><ul>${srcs}</ul></details></div>`;
@@ -646,8 +705,9 @@ $("found").addEventListener("click",e=>{
   b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")==="true"?"false":"true");
   const box=b.closest(".dates"),site=state.sites.find(x=>x.id===box.dataset.site);if(!site)return;
   site.days=String(box.querySelectorAll('button.chip[aria-pressed="true"]').length);
-  const inp=document.querySelector(`.site[data-i="${state.sites.indexOf(site)}"] [data-k=days]`);if(inp)inp.value=site.days;
-  render();
+  const c=calOf(site),ons=[...box.querySelectorAll('button.chip[aria-pressed="true"]')].map(x=>new Date(+x.dataset.ms));
+  c.on=ons.filter(d=>d.getUTCFullYear()===c.y&&d.getUTCMonth()===c.m-1).map(d=>d.getUTCDate());
+  buildSites();render();
 });
 function finishDocs(html){
   const f=$("found");f.hidden=false;
