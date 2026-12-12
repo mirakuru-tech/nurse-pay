@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>ナース手取りメモ｜派遣・単発の手取り目安</title>
+<meta name="description" content="派遣・単発ナースの月の総支給と手取りの目安を計算。ログイン不要、書類の写真から読み取りも可能。">
+<style>
+:root{
+  --bg:#f3f6f6; --card:#fff; --ink:#16302f; --sub:#5b7170; --line:#d7e2e1;
+  --accent:#0f766e; --accent-ink:#fff; --warn:#b45309; --soft:#e4f2f0;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e1a1a; --card:#162626; --ink:#e6f2f1; --sub:#9bb3b1; --line:#2a4140; --accent:#2dd4bf; --accent-ink:#04201d; --warn:#fbbf24; --soft:#1b3332;}
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;padding:0 0 calc(130px + env(safe-area-inset-bottom))}
+header{padding:calc(18px + env(safe-area-inset-top)) 18px 6px}
+h1{font-size:20px;margin:0}
+header p{margin:4px 0 0;color:var(--sub);font-size:13px}
+main{padding:10px 14px;max-width:560px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:12px 0}
+.card h2{font-size:15px;margin:0 0 10px;color:var(--accent)}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 4px}
+label:first-of-type{margin-top:0}
+.row{display:flex;gap:8px;align-items:center}
+.row input{flex:1;min-width:0}
+.unit{color:var(--sub);white-space:nowrap;font-size:14px}
+input[type=text],input[type=number],textarea,select{
+  width:100%;font:inherit;font-size:18px;padding:13px 12px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+input::placeholder,textarea::placeholder{color:var(--sub);opacity:.55}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+textarea{font-size:15px;min-height:96px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg button{font:inherit;font-size:13px;padding:12px 4px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);line-height:1.3}
+.seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.seg.two{grid-template-columns:repeat(2,1fr)}
+.hint{font-size:12px;color:var(--sub);margin:4px 0 0}
+.btn{display:block;width:100%;font:inherit;font-weight:700;font-size:16px;padding:14px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink);text-align:center}
+.btn.ghost{background:var(--soft);color:var(--accent)}
+.btn+.btn{margin-top:8px}
+input[type=file]{display:none}
+details summary{font-weight:600;font-size:14px;padding:6px 0;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td{padding:7px 0;border-bottom:1px dashed var(--line)}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+tr.total td{font-weight:700;border-bottom:2px solid var(--line)}
+tr.minus td:last-child{color:var(--warn)}
+.sub td{font-size:13px;color:var(--sub)}
+.found{background:var(--soft);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}
+.found ul{margin:4px 0 0;padding-left:18px}
+.demo{display:inline-block;font-size:11px;background:var(--warn);color:#fff;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
+.bar div{max-width:560px;margin:0 auto;display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.bar small{display:block;color:var(--sub);font-size:12px}
+.bar b{font-size:22px;font-variant-numeric:tabular-nums}
+.bar .main b{font-size:30px;color:var(--accent)}
+.bar .main{text-align:right}
+.note{font-size:12px;color:var(--sub);line-height:1.7}
+#prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
+#prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+</style>
+</head>
+<body>
+<header>
+  <h1>🩺 ナース手取りメモ</h1>
+  <p>派遣・単発の「月の総支給」と「手取り」の目安。ログイン不要・入力はこの端末内だけで処理。</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>① 働き方</h2>
+    <div class="seg" id="mode">
+      <button type="button" data-v="sha" aria-pressed="true">派遣<br>(社保あり)</button>
+      <button type="button" data-v="nosha" aria-pressed="false">派遣<br>(社保なし)</button>
+      <button type="button" data-v="tanpatsu" aria-pressed="false">単発<br>(日雇い)</button>
+    </div>
+    <p class="hint" id="modeHint"></p>
+  </section>
+
+  <section class="card">
+    <h2>② 条件を入れる</h2>
+    <label for="wage">時給</label>
+    <div class="row"><input id="wage" type="number" inputmode="numeric" placeholder="例：2200"><span class="unit">円</span></div>
+
+    <label for="hours">1日の実働時間</label>
+    <div class="row"><input id="hours" type="number" inputmode="decimal" step="0.25" placeholder="例：7.5"><span class="unit">時間</span></div>
+    <p class="hint">休憩を除いた働く時間。8:30〜17:30・休憩1時間なら 8。</p>
+
+    <label for="days">月の勤務日数</label>
+    <div class="row"><input id="days" type="number" inputmode="numeric" placeholder="例：15"><span class="unit">日</span></div>
+
+    <label for="fare">交通費</label>
+    <div class="row"><input id="fare" type="number" inputmode="numeric" placeholder="例：600"><span class="unit">円</span></div>
+    <div class="seg two" id="fareType" style="margin-top:8px">
+      <button type="button" data-v="day" aria-pressed="true">1日あたり</button>
+      <button type="button" data-v="month" aria-pressed="false">月の合計</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>📄 面倒なら書類から読み取り</h2>
+    <p class="hint" style="margin:0 0 10px">労働条件通知書・就業条件明示書・求人票などの写真/スクショを選ぶと、時給や日数を探して入力欄に入れます。写真はサーバーに送らず、この端末内で読み取ります（初回のみ読み取り用データを約10MB取得）。</p>
+    <label class="btn" for="photo" style="margin:0">📷 写真を撮る / 画像を選ぶ</label>
+    <input id="photo" type="file" accept="image/*">
+    <div id="prog"><i></i></div>
+    <details style="margin-top:12px">
+      <summary>文字をコピペして読み取る（PDF・メール用）</summary>
+      <textarea id="paste" placeholder="例：&#10;時給 2,200円&#10;就業時間 8:30〜17:30（休憩60分）&#10;週4日勤務&#10;交通費 1日上限600円"></textarea>
+      <button type="button" class="btn ghost" id="parseBtn" style="margin-top:8px">この文章から読み取る</button>
+    </details>
+    <div class="found" id="found" hidden></div>
+  </section>
+
+  <section class="card" id="result">
+    <h2>③ 月の目安 <span class="demo" id="demo" hidden>例の数字で表示中</span></h2>
+    <table id="tbl"></table>
+    <p class="note" style="margin:12px 0 0">※ 手取りはあくまで目安です。実際は給与明細・勤務先の社会保険料率・住民税で変わります。</p>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>⚙ 詳しい設定（扶養・料率・住民税）</summary>
+      <label for="dep">扶養している家族（配偶者・子など）</label>
+      <div class="row"><input id="dep" type="number" inputmode="numeric" placeholder="例：0"><span class="unit">人</span></div>
+      <label for="resi">住民税（月額・前年に収入がある場合）</label>
+      <div class="row"><input id="resi" type="number" inputmode="numeric" placeholder="例：8000（1年目は0）"><span class="unit">円</span></div>
+      <label for="rHealth">健康保険料率（本人負担）</label>
+      <div class="row"><input id="rHealth" type="number" step="0.01" placeholder="例：5.0"><span class="unit">%</span></div>
+      <p class="hint">協会けんぽ・都道府県で約4.7〜5.2%、40歳以上は介護分＋約0.9%。派遣会社の健保組合なら明細で確認。</p>
+      <label for="rPension">厚生年金（本人負担）</label>
+      <div class="row"><input id="rPension" type="number" step="0.01" placeholder="例：9.15"><span class="unit">%</span></div>
+      <label for="rEmp">雇用保険（本人負担）</label>
+      <div class="row"><input id="rEmp" type="number" step="0.01" placeholder="例：0.5"><span class="unit">%</span></div>
+      <p class="hint">空欄なら例の数字で計算します。</p>
+    </details>
+  </section>
+
+  <p class="note" style="text-align:center">交通費は非課税（月15万円まで）として計算。所得税は源泉徴収の概算です。単発は日額表(丙欄)の概算で、実際は少しズレます。確定申告で戻る場合もあります。</p>
+</main>
+
+<div class="bar" aria-live="polite">
+  <div>
+    <span><small>月の総支給</small><b id="barGross">—</b></span>
+    <span class="main"><small>手取りの目安</small><b id="barNet">—</b></span>
+  </div>
+</div>
+
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
+const DEF={wage:2200,hours:7.5,days:15,fare:600,dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
+const MODE_HINT={
+  sha:"週20時間以上・2か月超などで社会保険に入る派遣の想定。健保・厚生年金・雇用保険・所得税を引きます。",
+  nosha:"扶養内や短時間で社保に入らない派遣の想定。雇用保険（条件を満たす場合）と所得税だけ引きます。",
+  tanpatsu:"1日単位の単発・スポット。社会保険は引かず、日額表(丙欄)で源泉徴収の概算を引きます。"
+};
+const state={mode:"sha",fareType:"day"};
+
+function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
+function val(id){const v=num(id);return v===null?DEF[id]:v}
+
+/* 給与所得控除（令和7年分以降） */
+function kyuyoKojo(a){
+  if(a<=1625000)return 650000;
+  if(a<=1800000)return a*0.4-100000;
+  if(a<=3600000)return a*0.3+80000;
+  if(a<=6600000)return a*0.2+440000;
+  if(a<=8500000)return a*0.1+1100000;
+  return 1950000;
+}
+function incomeTax(t){
+  if(t<=0)return 0;
+  const b=[[1950000,.05,0],[3300000,.10,97500],[6950000,.20,427500],[9000000,.23,636000],[18000000,.33,1536000],[40000000,.40,2796000],[Infinity,.45,4796000]];
+  for(const [lim,r,d] of b) if(t<=lim) return t*r-d;
+}
+/* 月額表(甲欄)の概算 */
+function monthlyWithholding(taxableMonth,socialMonth,dep){
+  const a=taxableMonth*12;
+  const base=a-kyuyoKojo(a)-580000-380000*dep-socialMonth*12;
+  return Math.floor(incomeTax(base)*1.021/12/10)*10;
+}
+/* 日額表(丙欄)の概算：日額9,300円未満は0、以降は約3.06% */
+function dailyWithholding(daily){
+  if(daily<9300)return 0;
+  return Math.floor(daily*0.03063);
+}
+
+function calc(){
+  const wage=val("wage"),hours=val("hours"),days=val("days"),fare=val("fare");
+  const dep=val("dep");let resi=val("resi");
+  const rH=val("rHealth")/100,rP=val("rPension")/100,rE=val("rEmp")/100;
+  const demo=["wage","hours","days","fare"].some(k=>num(k)===null);
+
+  const pay=wage*hours*days;
+  const farePay=state.fareType==="day"?fare*days:fare;
+  const gross=pay+farePay;
+  const rows=[];
+  rows.push(["基本給（時給×時間×日数）",pay,"b"]);
+  rows.push(["交通費",farePay,"b"]);
+  rows.push(["月の総支給",gross,"total"]);
+
+  let health=0,pension=0,emp=0,tax=0;
+  if(state.mode==="sha"){health=gross*rH;pension=gross*rP;emp=gross*rE}
+  else if(state.mode==="nosha"){emp=gross*rE}
+  health=Math.round(health);pension=Math.round(pension);emp=Math.round(emp);
+  const social=health+pension+emp;
+  const taxableBase=pay+Math.max(0,farePay-150000);
+  if(state.mode==="tanpatsu"){
+    const d=days>0?taxableBase/days:0;
+    tax=dailyWithholding(d)*days;
+  }else{
+    tax=monthlyWithholding(taxableBase,social,dep);
+  }
+  if(state.mode==="tanpatsu")resi=0;
+  const deduct=social+tax+(state.mode==="tanpatsu"?0:resi);
+  const net=gross-deduct;
+
+  if(health)rows.push(["健康保険",-health,"m"]);
+  if(pension)rows.push(["厚生年金",-pension,"m"]);
+  if(emp)rows.push(["雇用保険",-emp,"m"]);
+  rows.push(["所得税（源泉）",-tax,"m"]);
+  if(resi&&state.mode!=="tanpatsu")rows.push(["住民税",-resi,"m"]);
+  rows.push(["手取りの目安",net,"total"]);
+  if(pay>0){
+    const h=hours*days;
+    rows.push(["手取りを実働時間で割ると",h>0?net/h:0,"sub","/h"]);
+  }
+  return {rows,gross,net,demo};
+}
+
+function render(){
+  const r=calc();
+  $("tbl").innerHTML=r.rows.map(([l,v,k,s])=>{
+    const cls=k==="total"?"total":k==="m"?"minus":k==="sub"?"sub":"";
+    const t=v<0?"−"+yen(-v):yen(v)+(s||"");
+    return `<tr class="${cls}"><td>${l}</td><td>${t}</td></tr>`;
+  }).join("");
+  $("barGross").textContent=yen(r.gross);
+  $("barNet").textContent=yen(r.net);
+  $("demo").hidden=!r.demo;
+  $("modeHint").textContent=MODE_HINT[state.mode];
+  save();
+}
+
+/* 保存（この端末のみ） */
+const IDS=["wage","hours","days","fare","dep","resi","rHealth","rPension","rEmp"];
+function save(){try{localStorage.setItem("nursepay",JSON.stringify({s:state,v:IDS.map(i=>$(i).value)}))}catch(e){}}
+function load(){try{
+  const d=JSON.parse(localStorage.getItem("nursepay")||"null");if(!d)return;
+  Object.assign(state,d.s);IDS.forEach((i,n)=>$(i).value=d.v[n]||"");
+}catch(e){}}
+
+function bindSeg(id,key){
+  const el=$(id);
+  const sync=()=>el.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state[key]));
+  el.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;state[key]=b.dataset.v;sync();render()});
+  sync();
+}
+
+/* ---------- 書類の読み取り ---------- */
+function norm(s){
+  return s.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+    .replace(/[，、]/g,",").replace(/[：]/g,":").replace(/[〜～~－ー−―]/g,"-")
+    .replace(/[ \t　]+/g,"").replace(/(\d),(?=\d{3})/g,"$1");
+}
+function parseDoc(raw){
+  const t=norm(raw),out={},log=[];
+  let m=t.match(/時給[^\d\n]{0,8}(\d{3,5})円?/)||t.match(/(\d{3,5})円\/?(?:時|h)/i);
+  if(m){out.wage=+m[1];log.push(`時給 ${(+m[1]).toLocaleString()}円`)}
+  // 実働時間
+  m=t.match(/(?:実働|実労働)[^\d\n]{0,6}(\d{1,2}(?:\.\d+)?)時間(?:(\d{1,2})分)?/);
+  if(m){out.hours=+m[1]+(m[2]?+m[2]/60:0)}
+  if(!out.hours){
+    const tm=t.match(/(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})/);
+    if(tm){
+      let mins=(+tm[3]*60+ +tm[4])-(+tm[1]*60+ +tm[2]);if(mins<0)mins+=1440;
+      const br=t.match(/休憩[^\d\n]{0,6}(\d{1,3})分/)||t.match(/休憩[^\d\n]{0,6}(\d(?:\.\d+)?)時間/);
+      let b=0;if(br)b=/時間/.test(br[0])?+br[1]*60:+br[1];
+      out.hours=Math.round((mins-b)/60*100)/100;
+    }
+  }
+  if(out.hours)log.push(`1日の実働 ${out.hours}時間`);
+  // 日数
+  m=t.match(/月(?:間)?(\d{1,2})日(?:勤務|程度|ほど|出勤)/);
+  if(m){out.days=+m[1];log.push(`月 ${m[1]}日`)}
+  else{
+    m=t.match(/週(\d(?:\.\d)?)(?:日|回)/);
+    if(m){out.days=Math.round(+m[1]*4.33);log.push(`週${m[1]}日 → 月およそ${out.days}日`)}
+  }
+  // 交通費
+  m=t.match(/交通費[^\n]{0,14}?(?:(日額|1日|一日|月額|月)[^\d\n]{0,6})?(\d{2,6})円/);
+  if(m){
+    out.fare=+m[2];
+    out.fareType=/月/.test(m[1]||"")?"month":/日/.test(m[1]||"")?"day":null;
+    if(!out.fareType){out.fareType=out.fare>=3000?"month":"day"}
+    log.push(`交通費 ${out.fare.toLocaleString()}円（${out.fareType==="day"?"1日":"月"}）`);
+  }
+  return {out,log};
+}
+function apply({out,log}){
+  const f=$("found");f.hidden=false;
+  if(!log.length){f.innerHTML="読み取れる項目が見つかりませんでした。ピントを合わせて明るい所で撮り直すか、文字をコピペ欄に貼ってみてください。手入力でもOKです。";return}
+  ["wage","hours","days","fare"].forEach(k=>{if(out[k]!=null)$(k).value=out[k]});
+  if(out.fareType){state.fareType=out.fareType;document.querySelectorAll("#fareType button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===state.fareType))}
+  f.innerHTML="入力欄に反映しました。<b>数字が合っているか確認してください</b>（読み間違いがあり得ます）<ul>"+log.map(l=>`<li>${l}</li>`).join("")+"</ul>";
+  render();
+}
+
+let tessLoading=null;
+function loadTess(){
+  if(window.Tesseract)return Promise.resolve();
+  return tessLoading||(tessLoading=new Promise((res,rej)=>{
+    const s=document.createElement("script");
+    s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    s.onload=res;s.onerror=()=>rej(new Error("読み取りエンジンを取得できませんでした（通信を確認してください）"));
+    document.head.appendChild(s);
+  }));
+}
+$("photo").addEventListener("change",async e=>{
+  const file=e.target.files[0];if(!file)return;
+  const prog=$("prog"),bar=prog.firstElementChild,f=$("found");
+  prog.style.display="block";bar.style.width="3%";f.hidden=false;f.textContent="読み取りエンジンを準備中…";
+  try{
+    await loadTess();
+    const {data}=await Tesseract.recognize(file,"jpn",{logger:m=>{
+      if(m.status==="recognizing text"){bar.style.width=(10+m.progress*90)+"%";f.textContent="読み取り中… "+Math.round(m.progress*100)+"%"}
+      else f.textContent="日本語データを準備中…";
+    }});
+    $("paste").value=data.text;
+    apply(parseDoc(data.text));
+  }catch(err){f.textContent=err.message||"読み取りに失敗しました。手入力か、コピペ欄をお使いください。"}
+  finally{prog.style.display="none";e.target.value=""}
+});
+$("parseBtn").addEventListener("click",()=>apply(parseDoc($("paste").value)));
+
+/* 初期化 */
+load();
+bindSeg("mode","mode");bindSeg("fareType","fareType");
+IDS.forEach(i=>$(i).addEventListener("input",render));
+render();
+})();
+</script>
+</body>
+</html>
