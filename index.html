@@ -109,7 +109,7 @@ tr.minus td:last-child{color:var(--warn)}
   </section>
 
   <section class="card" id="result">
-    <h2>③ 月の目安 <span class="demo" id="demo" hidden>例の数字で表示中</span></h2>
+    <h2>③ 月の目安 <span class="demo" id="demo" hidden></span></h2>
     <table id="tbl"></table>
     <p class="note" style="margin:12px 0 0">※ 手取りはあくまで目安です。実際は給与明細・勤務先の社会保険料率・住民税で変わります。</p>
   </section>
@@ -148,7 +148,6 @@ tr.minus td:last-child{color:var(--warn)}
 const $=id=>document.getElementById(id);
 const yen=n=>"¥"+Math.round(n).toLocaleString("ja-JP");
 const DEF={dep:0,resi:0,rHealth:5.0,rPension:9.15,rEmp:0.5};
-const DEMO_SITE={payType:"hour",rate:2200,hours:7.5,days:15,fare:600,fareType:"day"};
 const MODE_HINT={
   sha:"週20時間以上・2か月超などで社会保険に入る派遣の想定。健保・厚生年金・雇用保険・所得税を引きます。",
   nosha:"扶養内や短時間で社保に入らない派遣の想定。雇用保険（条件を満たす場合）と所得税だけ引きます。",
@@ -190,7 +189,8 @@ function dailyWithholding(daily){
 const isEmpty=s=>!(s.rate!==""||s.hours!==""||s.days!==""||s.fare!=="");
 function calc(){
   const demo=state.sites.every(isEmpty);
-  const sites=demo?[DEMO_SITE]:state.sites;
+  if(demo)return {rows:[],gross:null,net:null,demo:true};   // 何も入力がなければ数字は出さない
+  const sites=state.sites;
   const dep=val("dep");let resi=val("resi");
   const rH=val("rHealth")/100,rP=val("rPension")/100,rE=val("rEmp")/100;
 
@@ -229,6 +229,11 @@ function calc(){
 
 function render(){
   const r=calc();
+  if(r.demo){
+    $("tbl").innerHTML='<tr><td colspan="2" style="color:var(--sub);text-align:center;padding:14px 0">派遣先の条件を入れると、ここに月の目安が出ます</td></tr>';
+    $("barGross").textContent="—";$("barNet").textContent="—";$("demo").hidden=true;
+    $("modeHint").textContent=MODE_HINT[state.mode];save();return;
+  }
   $("tbl").innerHTML=r.rows.map(([l,v,k,s])=>{
     const cls=k==="total"?"total":k==="m"?"minus":k==="sub"?"sub":"";
     const t=v<0?"−"+yen(-v):yen(v)+(s||"");
