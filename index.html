@@ -64,7 +64,6 @@ tr.minus td:last-child{color:var(--warn)}
 .site label{margin:12px 0 4px}
 .site .top{display:flex;gap:8px;margin-bottom:10px}
 .site .del{flex:none;width:46px;font:inherit;font-size:16px;border-radius:12px;border:1.5px solid var(--line);background:var(--card);color:var(--sub)}
-#target{font-size:15px;padding:11px 10px;margin-top:10px}
 #prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:10px;display:none}
 #prog i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
 </style>
@@ -95,16 +94,14 @@ tr.minus td:last-child{color:var(--warn)}
 
   <section class="card">
     <h2>📄 面倒なら書類から読み取り</h2>
-    <p class="hint" style="margin:0">労働条件通知書・就業条件明示書・求人票などの写真/スクショを選ぶと、時給や日数を探して入力欄に入れます。写真はサーバーに送らず、この端末内で読み取ります（初回のみ読み取り用データを約10MB取得）。</p>
-    <label class="btn" for="photo" style="margin:12px 0 0">📷 写真を撮る / 画像を選ぶ</label>
-    <input id="photo" type="file" accept="image/*">
-    <label for="target" style="margin-top:12px">読み取り結果を入れる先</label>
-    <select id="target"></select>
+    <p class="hint" style="margin:0">労働条件通知書・就業条件明示書・求人票などの<b>写真・スクショ・PDF</b>を選ぶと、派遣先の名前・時給/日給・時間・日数・交通費を探して入れます。<b>複数まとめて選べて、1つの書類につき派遣先を1件</b>追加します。書類はサーバーに送らず、この端末内で読み取ります（初回のみ読み取り用データを十数MB取得）。</p>
+    <label class="btn" for="photo" style="margin:12px 0 0">📎 写真・PDFを選ぶ（複数OK）</label>
+    <input id="photo" type="file" accept="image/*,application/pdf" multiple>
     <div id="prog"><i></i></div>
     <details style="margin-top:12px">
       <summary>文字をコピペして読み取る（PDF・メール用）</summary>
       <textarea id="paste" placeholder="例：&#10;時給 2,200円&#10;就業時間 8:30〜17:30（休憩60分）&#10;週4日勤務&#10;交通費 1日上限600円"></textarea>
-      <button type="button" class="btn ghost" id="parseBtn" style="margin-top:8px">この文章から読み取る</button>
+      <button type="button" class="btn ghost" id="parseBtn" style="margin-top:8px">この文章から派遣先を追加</button>
     </details>
     <div class="found" id="found" hidden></div>
   </section>
@@ -260,15 +257,10 @@ function buildSites(){
       ${seg("fareType",[["day","1日あたり"],["month","月の合計"]])}
     </div>`;
   }).join("");
-  const keep=$("target").value;
-  $("target").innerHTML='<option value="auto">自動（空いている派遣先／なければ追加）</option>'+
-    state.sites.map((s,i)=>`<option value="${i}">${esc(s.name||"派遣先"+(i+1))}</option>`).join("")+'<option value="new">＋ 新しい派遣先として追加</option>';
-  if([...$("target").options].some(o=>o.value===keep))$("target").value=keep;
 }
 $("sites").addEventListener("input",e=>{
   const el=e.target.closest("input[data-k]");if(!el)return;
   state.sites[+el.closest(".site").dataset.i][el.dataset.k]=el.value;render();
-  if(el.dataset.k==="name"){[...$("target").options].forEach(o=>{const i=+o.value;if(!isNaN(i)&&o.value!=="")o.textContent=state.sites[i].name||"派遣先"+(i+1)})}
 });
 $("sites").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;
@@ -302,8 +294,92 @@ function norm(s){
     .replace(/[，、]/g,",").replace(/[：]/g,":").replace(/[〜～~－ー−―]/g,"-")
     .replace(/[ \t　]+/g,"").replace(/(\d),(?=\d{3})/g,"$1");
 }
+function parseName(raw){
+  const clean=x=>x.replace(/(?<=[^\x00-\x7F])[ \t　]+(?=[^\x00-\x7F])/g,"").replace(/[ \t　]+/g," ").trim();
+  const lines=raw.split(/\n/).map(clean).filter(Boolean);
+  const bad=/^(責任者|担当|指揮|住所|所在|電話|TEL|tel|連絡|及び|並びに|[0-9０-９])/;
+  const tidy=v=>{
+    v=v.replace(/^[:：\s]+/,"").split(/(?:所在地|住所|〒|電話|TEL|担当|責任者|部署|[（(])/)[0].replace(/[:：\s]+$/,"").trim();
+    if(v.length<2||v.length>30||bad.test(v)||!/[^\d\s\-ー]/.test(v))return null;
+    return v;
+  };
+  const labels=["派遣先(?:事業所)?(?:名称|名)?","就業先(?:事業所)?(?:名称|名)?","事業所名称|事業所名|施設名|病院名|医療機関名","就業の?場所|勤務先|勤務地"];
+  for(const L of labels){
+    const re=new RegExp("(?:"+L+")\\s*[:：]?\\s*(.*)$");
+    for(let i=0;i<lines.length;i++){
+      const m=lines[i].match(re);if(!m)continue;
+      const v=tidy(m[1]||"")||(m[1]?null:tidy(lines[i+1]||""));
+      if(v)return v;
+    }
+  }
+  const f=clean(raw).replace(/\n/g," ").match(/([^\s:：、。,（）()「」\d]{1,18}(?:総合病院|病院|クリニック|医院|診療所|老人ホーム|訪問看護ステーション|ステーション|センター|ホーム))/);
+  if(f){const v=tidy(f[1].replace(/^(?:派遣先|就業先|勤務先|就業場所)/,""));if(v)return v}
+  return null;
+}
+
+/* 日付から勤務日数を数える（例：2026年12月21日、22日 → 2日） */
+function countDates(raw){
+  const t=norm(raw),WD="月火水木金土日";
+  const RE=/(?:(?:令和(\d{1,2})|(\d{4}))年)?(\d{1,2})月(\d{1,2})日|(\d{4})[\/.](\d{1,2})[\/.](\d{1,2})|(?<![\d\/])(\d{1,2})\/(\d{1,2})(?=[（(][月火水木金土日])|(?<=[,・])(\d{1,2})日(?![間\d])/g;
+  const ctx={y:new Date().getFullYear(),m:null},toks=[];
+  for(const m of t.matchAll(RE)){
+    let y=ctx.y,mo,d;
+    if(m[4]!==undefined){if(m[1])y=2018+ +m[1];else if(m[2])y=+m[2];mo=+m[3];d=+m[4]}
+    else if(m[7]!==undefined){y=+m[5];mo=+m[6];d=+m[7]}
+    else if(m[9]!==undefined){mo=+m[8];d=+m[9]}
+    else{if(ctx.m==null)continue;mo=ctx.m;d=+m[10]}
+    const dt=new Date(Date.UTC(y,mo-1,d));
+    if(mo<1||mo>12||dt.getUTCMonth()!==mo-1)continue;
+    ctx.y=y;ctx.m=mo;
+    toks.push({t:+dt,s:m.index,e:m.index+m[0].length});
+  }
+  const DAY=864e5,key=ms=>{const x=new Date(ms);return x.getUTCFullYear()+"-"+(x.getUTCMonth()+1)};
+  const skip=/(作成|発行|交付|締結|契約日|明示日|生年月日|日付|記載日|開始|終了|満了|期限|有効|以降|以前|まで)/;
+  const work=new Set(),periods=[];
+  for(let i=0;i<toks.length;i++){
+    const a=toks[i],b=toks[i+1];
+    if(b&&b.t>=a.t&&/^(?:[(（][月火水木金土日][)）])?(?:-|から|~|まで)$/.test(t.slice(a.e,b.s))){
+      const before=t.slice(Math.max(0,a.s-12),a.s);
+      if(/期間|契約|派遣期間/.test(before)||(b.t-a.t)/DAY>31)periods.push([a.t,b.t]);
+      else for(let x=a.t;x<=b.t;x+=DAY)work.add(x);
+      i++;continue;
+    }
+    if(skip.test(t.slice(Math.max(0,a.s-10),a.s)))continue;
+    work.add(a.t);
+  }
+  const fmt=ms=>{const x=new Date(ms);return (x.getUTCMonth()+1)+"/"+x.getUTCDate()};
+  if(work.size){
+    const g={};[...work].sort((p,q)=>p-q).forEach(ms=>(g[key(ms)]=g[key(ms)]||[]).push(ms));
+    const best=Object.values(g).reduce((p,q)=>q.length>p.length?q:p);
+    const mo=new Date(best[0]).getUTCMonth()+1;
+    const other=Object.values(g).filter(x=>x!==best).reduce((n,x)=>n+x.length,0);
+    return {count:best.length,msg:`${mo}月の就業日 ${best.length}日（${best.map(fmt).join("、")}）`+(other?`／他の月に${other}日分の日付あり`:"")};
+  }
+  if(periods.length){
+    const [ps,pe]=periods[0],d0=new Date(ps);
+    const ms=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth(),1),me=Date.UTC(d0.getUTCFullYear(),d0.getUTCMonth()+1,0);
+    const from=Math.max(ps,ms),to=Math.min(pe,me),n=Math.round((to-from)/DAY)+1;
+    const label=`契約期間 ${fmt(ps)}〜${fmt(pe)}`;
+    const wk=t.match(/(?:就業日|勤務日|出勤日|勤務曜日)[^\n]{0,6}?([月火水木金土日]-[月火水木金土日]|(?:[月火水木金土日][,・]?)+)/);
+    if(wk){
+      let set=new Set();const r=wk[1].match(/^([月火水木金土日])-([月火水木金土日])$/);
+      if(r){let i=WD.indexOf(r[1]);const j=WD.indexOf(r[2]);for(let k=0;k<7;k++){set.add(WD[i]);if(i===j)break;i=(i+1)%7}}
+      else wk[1].split("").forEach(c=>WD.includes(c)&&set.add(c));
+      const js=["日","月","火","水","木","金","土"];let c=0;
+      for(let x=from;x<=to;x+=DAY)if(set.has(js[new Date(x).getUTCDay()]))c++;
+      return {count:c,msg:`${label}のうち${d0.getUTCMonth()+1}月の ${[...set].join("")}曜 → ${c}日`};
+    }
+    const w=t.match(/週(\d)日/);
+    if(w)return {count:Math.round(n*+w[1]/7),msg:`${label}のうち${d0.getUTCMonth()+1}月 ${n}日間 × 週${w[1]}日 → およそ${Math.round(n*+w[1]/7)}日`};
+    if(n<=7)return {count:n,msg:`${label}（${n}日間）をそのまま日数にしました`};
+    return {count:null,msg:`${label}を見つけましたが、就業日が分からないので日数は入れていません`};
+  }
+  return null;
+}
+
 function parseDoc(raw){
-  const t=norm(raw),out={},log=[];
+  const t=norm(raw),out={},log=[],notes=[];
+  const nm=parseName(raw);if(nm){out.name=nm;log.push(`派遣先 ${nm}`)}
   let m=t.match(/時給[^\d\n]{0,8}(\d{3,5})円?/)||t.match(/(\d{3,5})円\/?(?:時|h)/i);
   if(m)out.hourly=+m[1];
   const dm=t.match(/(?:日給|日当)[^\d\n]{0,8}(\d{4,6})円?/);
@@ -324,12 +400,16 @@ function parseDoc(raw){
     }
   }
   if(out.hours)log.push(`1日の実働 ${out.hours}時間`);
-  // 日数
+  // 日数（日付があれば数える）
+  const dd=countDates(raw);
+  if(dd){if(dd.count!=null){out.days=dd.count;log.push(dd.msg)}else notes.push(dd.msg)}
+  if(out.days==null){
   m=t.match(/(?<!\d)月(?:間)?(\d{1,2})日(?=勤務|程度|ほど|出勤|稼働|前後|交通費|時給|日給|実働|\n|$)/);
   if(m){out.days=+m[1];log.push(`月 ${m[1]}日`)}
   else{
     m=t.match(/週(\d(?:\.\d)?)(?:日|回)/);
     if(m){out.days=Math.round(+m[1]*4.33);log.push(`週${m[1]}日 → 月およそ${out.days}日`)}
+  }
   }
   // 交通費
   m=t.match(/交通費[^\n]{0,14}?(?:(日額|1日|一日|月額|月)[^\d\n]{0,6})?(\d{2,6})円/);
@@ -339,54 +419,112 @@ function parseDoc(raw){
     if(!out.fareType){out.fareType=out.fare>=3000?"month":"day"}
     log.push(`交通費 ${out.fare.toLocaleString()}円（${out.fareType==="day"?"1日":"月"}）`);
   }
-  return {out,log};
+  return {out,log,notes};
 }
-function apply({out,log}){
-  const f=$("found");f.hidden=false;
-  if(!log.length){f.innerHTML="読み取れる項目が見つかりませんでした。ピントを合わせて明るい所で撮り直すか、文字をコピペ欄に貼ってみてください。手入力でもOKです。入力済みの内容は変えていません。";return}
-  let t=$("target").value,idx;
-  if(t==="new"||(t==="auto"&&!state.sites.some(isEmpty))){state.sites.push(newSite());idx=state.sites.length-1}
-  else if(t==="auto")idx=state.sites.findIndex(isEmpty);
-  else idx=+t;
+/* 読み取り結果を派遣先1件として追加（空の派遣先があればそこに入れる） */
+function addDocSite({out}){
+  if(!(out.name||["rate","hours","days","fare"].some(k=>out[k]!=null)))return -1;
+  let idx=state.sites.findIndex(x=>isEmpty(x)&&!x.name);
+  if(idx<0){state.sites.push(newSite());idx=state.sites.length-1}
   const site=state.sites[idx];
-  /* 読み取れた項目だけ上書き。見つからない項目は触らない */
+  if(out.name)site.name=out.name;
   if(out.payType)site.payType=out.payType;
   ["rate","hours","days","fare"].forEach(k=>{if(out[k]!=null)site[k]=String(out[k])});
   if(out.fareType)site.fareType=out.fareType;
-  const missing=[];
-  if(out.rate==null)missing.push("時給/日給");if(out.hours==null)missing.push("実働時間");
-  if(out.days==null)missing.push("日数");if(out.fare==null)missing.push("交通費");
-  f.innerHTML=`「${esc(site.name||"派遣先"+(idx+1))}」に反映しました。<b>数字が合っているか確認してください</b>（読み間違いがあり得ます）<ul>`+log.map(l=>`<li>${esc(l)}</li>`).join("")+"</ul>"+
-    (missing.length?`<div style="margin-top:6px">読み取れなかった項目（入力はそのまま）：${missing.join("、")}</div>`:"");
-  buildSites();$("target").value="auto";render();
+  return idx;
+}
+function docReport(label,res){
+  const {out,log,notes}=res,idx=addDocSite(res);
+  if(idx<0)return `<div style="margin-top:8px"><b>${esc(label)}</b>：読み取れる項目が見つかりませんでした。明るい所でピントを合わせて撮り直すか、手入力してください。</div>`;
+  const miss=[];
+  if(out.name==null)miss.push("派遣先名");if(out.rate==null)miss.push("時給/日給");if(out.hours==null)miss.push("実働時間");
+  if(out.days==null)miss.push("日数");if(out.fare==null)miss.push("交通費");
+  const site=state.sites[idx];
+  return `<div style="margin-top:8px"><b>${esc(label)}</b> → 「${esc(site.name||"派遣先"+(idx+1))}」に入れました<ul>`+log.map(l=>`<li>${esc(l)}</li>`).join("")+"</ul>"+
+    (notes.length?`<div>${notes.map(esc).join("<br>")}</div>`:"")+
+    (miss.length?`<div>読み取れなかった項目（入力はそのまま）：${miss.join("、")}</div>`:"")+"</div>";
+}
+function finishDocs(html){
+  const f=$("found");f.hidden=false;
+  f.innerHTML=html+`<div style="margin-top:10px"><b>数字が合っているか確認してください</b>（読み間違いがあり得ます）</div>`;
+  buildSites();render();
 }
 
-let tessLoading=null;
-function loadTess(){
-  if(window.Tesseract)return Promise.resolve();
-  return tessLoading||(tessLoading=new Promise((res,rej)=>{
-    const s=document.createElement("script");
-    s.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-    s.onload=res;s.onerror=()=>rej(new Error("読み取りエンジンを取得できませんでした（通信を確認してください）"));
-    document.head.appendChild(s);
-  }));
+function loadScript(src,test){
+  if(test())return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const el=document.createElement("script");el.src=src;el.onload=res;
+    el.onerror=()=>rej(new Error("読み取りエンジンを取得できませんでした（通信を確認してください）"));
+    document.head.appendChild(el);
+  });
+}
+let ocrWorker=null,ocrLog=()=>{};
+async function getOcr(){
+  if(ocrWorker)return ocrWorker;
+  await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js",()=>window.Tesseract);
+  ocrWorker=await Tesseract.createWorker("jpn",1,{logger:m=>ocrLog(m)});
+  return ocrWorker;
+}
+const PDFJS="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+async function getPdfjs(){
+  await loadScript(PDFJS+"pdf.min.js",()=>window.pdfjsLib);
+  if(!pdfjsLib.GlobalWorkerOptions.workerSrc){
+    const code=await (await fetch(PDFJS+"pdf.worker.min.js")).text();
+    pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+  }
+  return pdfjsLib;
+}
+async function ocr(img){const w=await getOcr();return (await w.recognize(img)).data.text}
+async function readFile(file,say){
+  const isPdf=file.type==="application/pdf"||/\.pdf$/i.test(file.name);
+  if(!isPdf){say("読み取り中…");return ocr(file)}
+  const lib=await getPdfjs();
+  const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;
+  const pages=Math.min(pdf.numPages,5);
+  let text="";
+  for(let i=1;i<=pages;i++){
+    const tc=await (await pdf.getPage(i)).getTextContent();
+    let y=null;
+    for(const it of tc.items){
+      const yy=it.transform[5];
+      if(y!==null&&Math.abs(yy-y)>2)text+="\n";else if(y!==null)text+=" ";
+      text+=it.str;y=yy;
+    }
+    text+="\n";
+  }
+  if(text.replace(/\s/g,"").length>=30)return text;
+  text="";  // 文字情報がないPDF（スキャン）は画像として読む
+  for(let i=1;i<=pages;i++){
+    say(`スキャンPDFを読み取り中…（${i}/${pages}ページ）`);
+    const page=await pdf.getPage(i),vp=page.getViewport({scale:2});
+    const cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
+    await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+    text+=await ocr(cv)+"\n";
+  }
+  return text;
 }
 $("photo").addEventListener("change",async e=>{
-  const file=e.target.files[0];if(!file)return;
+  const files=[...e.target.files];e.target.value="";
+  if(!files.length)return;
   const prog=$("prog"),bar=prog.firstElementChild,f=$("found");
-  prog.style.display="block";bar.style.width="3%";f.hidden=false;f.textContent="読み取りエンジンを準備中…";
+  prog.style.display="block";bar.style.width="3%";f.hidden=false;
+  let html="";
   try{
-    await loadTess();
-    const {data}=await Tesseract.recognize(file,"jpn",{logger:m=>{
-      if(m.status==="recognizing text"){bar.style.width=(10+m.progress*90)+"%";f.textContent="読み取り中… "+Math.round(m.progress*100)+"%"}
-      else f.textContent="日本語データを準備中…";
-    }});
-    $("paste").value=data.text;
-    apply(parseDoc(data.text));
-  }catch(err){f.textContent=err.message||"読み取りに失敗しました。手入力か、コピペ欄をお使いください。"}
-  finally{prog.style.display="none";e.target.value=""}
+    for(let i=0;i<files.length;i++){
+      const base=i/files.length,span=1/files.length;
+      const say=m=>{f.textContent=`書類 ${i+1}/${files.length}：${m}`};
+      ocrLog=m=>{if(m.status==="recognizing text"){bar.style.width=(5+(base+m.progress*span)*95)+"%";say("読み取り中… "+Math.round(m.progress*100)+"%")}else say("日本語データを準備中…")};
+      say("準備中…");bar.style.width=(5+base*95)+"%";
+      try{html+=docReport(files[i].name,parseDoc(await readFile(files[i],say)))}
+      catch(err){html+=`<div style="margin-top:8px"><b>${esc(files[i].name)}</b>：${esc(err.message||"読み取りに失敗しました")}</div>`}
+    }
+  }finally{prog.style.display="none"}
+  finishDocs(html);
 });
-$("parseBtn").addEventListener("click",()=>apply(parseDoc($("paste").value)));
+$("parseBtn").addEventListener("click",()=>{
+  if(!$("paste").value.trim())return;
+  finishDocs(docReport("貼り付けた文章",parseDoc($("paste").value)));
+});
 
 /* 初期化 */
 load();
