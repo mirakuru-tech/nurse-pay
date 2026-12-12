@@ -475,9 +475,9 @@ function countDates(raw){
   }
   // 各グループを「就業日 / 除外 / 期間 / 不明」に分類（直前の項目名のうち一番近いもの）
   const POS=/就業予定日|勤務予定日|就労予定日|就労日|就業日|勤務日|出勤日|稼働日|派遣日|就業日時|勤務日時|シフト|日程/g;
-  const NEG=/交付|作成|発行|締結|契約日|契約締結|明示日|通知日|記載日|生年月日|生年|有効|期限|満了|締切|提出|回答|返信|記入|更新|抵触|開始日|終了日|入社|適用|改定|現在|出力|印刷|登録|受付|承認|申請|請求|支払|振込|締日/g;
+  const NEG=/事業所単位|個人単位|抵触|派遣可能期間|期間制限|交付|作成|発行|締結|契約日|契約締結|明示日|通知日|記載日|生年月日|生年|有効|期限|満了|締切|提出|回答|返信|記入|更新|抵触|開始日|終了日|入社|適用|改定|現在|出力|印刷|登録|受付|承認|申請|請求|支払|振込|締日/g;
   const OFFDAY=/休み|休日|公休|休業|非稼働|稼働なし|出勤なし|就業なし|勤務なし|お休|OFF|off|定休|祝日/;
-  const LINENEG=/交付|作成|発行|出力|印刷|締結|登録|受付|承認|申請|更新日|生年月日|支払|振込|請求|締日|抵触/;
+  const LINENEG=/事業所単位|個人単位|抵触|派遣可能期間|期間制限|交付|作成|発行|出力|印刷|締結|登録|受付|承認|申請|更新日|生年月日|支払|振込|請求|締日|抵触/;
   const PER=/期間/g;
   const last=(re,str)=>{let r=-1,m;re.lastIndex=0;while((m=re.exec(str)))r=m.index+m[0].length;return r};
   const totalLines=t.split("\n").length;
@@ -498,6 +498,7 @@ function countDates(raw){
     const ls=t.lastIndexOf("\n",g.s-1)+1,le=(t.indexOf("\n",g.e)+1||t.length+1)-1;
     g.src=t.slice(ls,Math.min(le,ls+60));
     g.off=OFFDAY.test(t.slice(ls,le).replace(/休憩/g,""));
+    if(/事業所単位|個人単位|抵触|派遣可能期間|期間制限/.test(t.slice(ls,le)))g.kind="neg";   // 派遣期間の制限日は就業日ではない
     if(g.kind==="neutral"&&LINENEG.test(g.src))g.kind="neg";   // 同じ行に「作成」「出力」「支払」などがある日付は就業日ではない
     g.alone=t.slice(ls,g.s).replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z]/g,"")===""&&t.slice(g.e,le).replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z]/g,"").length<=2;   // その行が日付だけ
   }
@@ -514,6 +515,10 @@ function countDates(raw){
   for(const g of use)for(const [a,b] of g.segs){if(b>a&&(g.kind!=="pos"||(b-a)/DAY>31))periods.push([a,b]);else addDays(a,b,g.src)}   // 見出しのない範囲は契約期間
   const fmt=ms=>{const x=new Date(ms);return (x.getUTCMonth()+1)+"/"+x.getUTCDate()};
   const key=ms=>{const x=new Date(ms);return x.getUTCFullYear()+"-"+(x.getUTCMonth()+1)};
+  if(work.size>2){   // 大多数の月から13か月以上離れた日付（制限日・更新日など）は除く
+    const ms=[...work.keys()].sort((p,q)=>p-q),med=ms[Math.floor(ms.length/2)];
+    ms.forEach(x=>{if(Math.abs(x-med)>400*DAY)work.delete(x)});
+  }
   if(work.size){
     const g={};[...work.keys()].sort((p,q)=>p-q).forEach(ms=>(g[key(ms)]=g[key(ms)]||[]).push(ms));
     const all=Object.values(g),best=all.reduce((p,q)=>q.length>p.length?q:p);
