@@ -595,9 +595,7 @@ function countDates(raw){
       return {dates,count:c,msg:`${label}のうち${mon}月の ${[...spec].join("")}曜 → ${c}日`};
     }
     if(w){const c=Math.round(n*+w[1]/7);return {dates:mk(()=>false),count:c,msg:`${label}のうち${mon}月 ${n}日間 × 週${w[1]}日 → およそ${c}日（日付を選ぶと正確になります）`}}
-    if(n<=14){const dts=mk(ms=>{const g=new Date(ms).getUTCDay();return g!==0&&g!==6}),c=dts.filter(d=>d.on).length;
-      return {dates:dts,count:c,msg:`${label}：曜日の指定が書かれていないので、土日を除いた平日を数えました → ${c}日（祝日や休みの日は、日付をタップして外してください）`}}
-    return {dates:mk(()=>false),count:null,msg:`${label}を見つけましたが、就業日が分からないので日数は入れていません（下の日付から選べます）`};
+    return {dates:mk(()=>false),count:null,msg:`${label}を見つけましたが、就業日（どの日に働くか）が書かれていないので日数は入れていません。カレンダーで働く日をタップして選んでください（土日も含め、期間内の日は点線で表示）`};
   }
   return null;
 }
@@ -739,7 +737,7 @@ function datesHtml(site){
     const ms=Date.UTC(c.y,c.m-1,d),x=by.get(ms);
     h+=`<button type="button" class="cd ${x&&!x.auto?"man":""} ${x&&x.auto&&!x.on?"off":""}" data-cd="${ms}" aria-pressed="${!!(x&&x.on)}">${d}</button>`;
   }
-  h+=`</div><div class="leg"><i style="background:var(--accent)"></i>書類から読み取り<i style="background:#fff"></i>自分で追加<i style="border-style:dashed"></i>読み取ったが外した</div><div><b>${c.m}月の勤務日数：${monthCount(site)}日</b>（上の「月の勤務日数」に入ります）</div>`;
+  h+=`</div><div class="leg"><i style="background:var(--accent)"></i>書類から読み取り<i style="background:#fff"></i>自分で追加<i style="border-style:dashed"></i>読み取ったが数えていない日</div><div><b>${c.m}月の勤務日数：${monthCount(site)}日</b>（上の「月の勤務日数」に入ります）</div>`;
   const src=(site.dates||[]).filter(d=>d.auto);
   if(src.length){
     const bySrc=new Map();src.forEach(d=>{const a=bySrc.get(d.src)||[];a.push(d.label);bySrc.set(d.src,a)});
