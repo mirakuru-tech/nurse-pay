@@ -146,7 +146,7 @@ tr.minus td:last-child{color:var(--warn)}
     </details>
   </section>
 
-  <p class="note" style="text-align:center">交通費は非課税（月15万円まで）として計算。所得税は源泉徴収の概算です。単発は日額表(丙欄)の概算で、実際は少しズレます。確定申告で戻る場合もあります。</p>
+  <p class="note" style="text-align:center">交通費は非課税（月15万円まで）として計算。所得税は国税庁の令和8年分（2026年中の支払い）の源泉徴収税額表にもとづきます。社会保険料は総支給に料率を掛けた概算のため、実際は少しズレます。確定申告で戻る場合もあります。</p>
 </main>
 
 <div class="bar" aria-live="polite">
@@ -185,30 +185,24 @@ function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
 function val(id){const v=num(id);return v===null?DEF[id]:v}
 const n0=x=>{const v=parseFloat(x);return isNaN(v)?0:v};
 
-/* 給与所得控除（令和7年分以降） */
-function kyuyoKojo(a){
-  if(a<=1625000)return 650000;
-  if(a<=1800000)return a*0.4-100000;
-  if(a<=3600000)return a*0.3+80000;
-  if(a<=6600000)return a*0.2+440000;
-  if(a<=8500000)return a*0.1+1100000;
-  return 1950000;
-}
-function incomeTax(t){
-  if(t<=0)return 0;
-  const b=[[1950000,.05,0],[3300000,.10,97500],[6950000,.20,427500],[9000000,.23,636000],[18000000,.33,1536000],[40000000,.40,2796000],[Infinity,.45,4796000]];
-  for(const [lim,r,d] of b) if(t<=lim) return t*r-d;
-}
-/* 月額表(甲欄)の概算 */
+/* 月額表(甲欄)：国税庁「令和8年分 源泉徴収税額表」の電算機計算の特例 */
 function monthlyWithholding(taxableMonth,socialMonth,dep){
-  const a=taxableMonth*12;
-  const base=a-kyuyoKojo(a)-580000-380000*dep-socialMonth*12;
-  return Math.floor(incomeTax(base)*1.021/12/10)*10;
+  const A=Math.max(0,Math.floor(taxableMonth-socialMonth));   // 社会保険料を引いた後の金額
+  const kyuyo=A<=158333?54167:A<=299999?Math.ceil(A*30/100+6667):A<=549999?Math.ceil(A*20/100+36667):A<=708330?Math.ceil(A*10/100+91667):162500;
+  const kiso=A<=2120833?48334:A<=2162499?40000:A<=2204166?26667:A<=2245833?13334:0;
+  const B=A-kyuyo-kiso-31667*dep;
+  if(B<=0)return 0;
+  const t=[[162500,5.105,0],[275000,10.210,8296],[579166,20.420,36374],[750000,23.483,54113],[1500000,33.693,130688],[3333333,40.840,237893],[Infinity,45.945,408061]];
+  for(const [lim,r,d] of t) if(B<=lim) return Math.round((B*r/100-d)/10)*10;
 }
-/* 日額表(丙欄)の概算：日額9,300円未満は0、以降は約3.06% */
-function dailyWithholding(daily){
-  if(daily<9300)return 0;
-  return Math.floor(daily*0.03063);
+/* 日額表(丙欄)：国税庁「令和8年分 源泉徴収税額表」。9,800円から24,000円まで100円きざみの税額 */
+const HEI=[1,5,8,12,15,19,22,26,29,33,36,40,43,47,51,55,58,62,65,69,72,76,79,83,86,90,93,98,101,105,108,112,115,119,122,126,129,133,136,140,144,149,153,157,161,165,169,173,177,181,185,189,193,198,202,206,210,214,218,222,226,230,234,238,242,247,251,255,259,263,267,271,275,279,283,287,292,296,300,304,308,312,316,320,324,328,332,336,341,345,349,353,357,361,365,369,373,378,386,395,403,411,419,427,435,444,452,460,468,476,484,493,501,509,517,525,533,542,550,558,566,574,582,591,599,607,615,623,631,640,648,656,664,672,681,689,697,705,713,721,730,738];
+function dailyWithholding(daily){   // daily＝交通費を除く日給から社会保険料（雇用保険）を引いた額
+  if(daily<9800)return 0;
+  if(daily<24000)return HEI[Math.floor((daily-9800)/100)];
+  const t=[[57500,8608,33.693],[32500,2226,25.525],[26500,1001,20.42],[24000,746,10.21]];
+  if(daily>116500)return Math.floor(28486+(daily-116500)*40.84/100);
+  for(const [from,base,r] of t) if(daily>=from) return Math.floor(base+(daily-from)*r/100);
 }
 
 const isEmpty=s=>!(s.rate!==""||s.hours!==""||s.days!==""||s.fare!=="");
@@ -228,7 +222,7 @@ function calc(){
     pay+=p;farePay+=f;workHours+=hours*days;
     if(effEmp(s)==="yes")empBase+=p+f;
     if(effSha(s))shaBase+=p+f;
-    if(effKind(s)==="tanpatsu"&&!effSha(s)){if(days>0)tanTax+=dailyWithholding(p/days)*days}   // 社会保険なしの単発＝日額表（丙欄）
+    if(effKind(s)==="tanpatsu"&&!effSha(s)){if(days>0)tanTax+=dailyWithholding((p-(effEmp(s)==="yes"?p*rE:0))/days)*days}   // 社会保険なしの単発＝日額表（丙欄）
     else{kouPay+=p;kouFare+=f;kouN++}                                                            // それ以外＝月額表（甲欄）
     rows.push([(s.name||"派遣先"+(i+1))+(sites.length>1?"":"（基本給）"),p,"b"]);
     rows.push([(sites.length>1?"　└ ":"")+"交通費",f,"b"]);
