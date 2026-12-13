@@ -52,6 +52,7 @@ tr.minus td:last-child{color:var(--warn)}
 .found{background:var(--soft);border-radius:10px;padding:10px 12px;margin-top:10px;font-size:14px}
 .found ul{margin:4px 0 0;padding-left:18px}
 .demo{display:inline-block;font-size:11px;background:var(--warn);color:#fff;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.demo[hidden]{display:none}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.08)}
 .bar div{max-width:560px;margin:0 auto;display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
 .bar small{display:block;color:var(--sub);font-size:12px}
@@ -124,6 +125,12 @@ tr.minus td:last-child{color:var(--warn)}
 
   <section class="card" id="result">
     <h2>③ 月の目安 <span class="demo" id="demo" hidden></span></h2>
+    <label style="margin-top:0">支払いの年（給料を受け取る年）</label>
+    <div class="seg two" id="yearSeg">
+      <button type="button" data-v="2026">2026年</button>
+      <button type="button" data-v="2027">2027年</button>
+    </div>
+    <p class="hint" style="margin-bottom:10px">所得税の表が年で変わります。12月に働いて1月に受け取る分は、翌年を選んでください。</p>
     <table id="tbl"></table>
     <p class="note" style="margin:12px 0 0">※ 手取りはあくまで目安です。実際は給与明細・勤務先の社会保険料率・住民税で変わります。</p>
   </section>
@@ -146,7 +153,7 @@ tr.minus td:last-child{color:var(--warn)}
     </details>
   </section>
 
-  <p class="note" style="text-align:center">交通費は非課税（月15万円まで）として計算。所得税は国税庁の令和8年分（2026年中の支払い）の源泉徴収税額表にもとづきます。社会保険料は総支給に料率を掛けた概算のため、実際は少しズレます。確定申告で戻る場合もあります。</p>
+  <p class="note" style="text-align:center">交通費は非課税（月15万円まで）として計算。所得税は、選んだ支払いの年の国税庁の源泉徴収税額表（令和8年分・令和9年分）にもとづきます。社会保険料は総支給に料率を掛けた概算のため、実際は少しズレます。確定申告で戻る場合もあります。</p>
 </main>
 
 <div class="bar" aria-live="polite">
@@ -185,24 +192,35 @@ function num(id){const v=parseFloat($(id).value);return isNaN(v)?null:v}
 function val(id){const v=num(id);return v===null?DEF[id]:v}
 const n0=x=>{const v=parseFloat(x);return isNaN(v)?0:v};
 
-/* 月額表(甲欄)：国税庁「令和8年分 源泉徴収税額表」の電算機計算の特例 */
-function monthlyWithholding(taxableMonth,socialMonth,dep){
+/* 税額表は「支払いの年」で変わる。国税庁「源泉徴収税額表」令和8年分(2026年)・令和9年分(2027年) */
+const TAX={
+  2026:{kyuyoMin:54167,kyuyoTo:158333,kiso:48334,
+    heiFrom:9800,hei:[1,5,8,12,15,19,22,26,29,33,36,40,43,47,51,55,58,62,65,69,72,76,79,83,86,90,93,98,101,105,108,112,115,119,122,126,129,133,136,140,144,149,153,157,161,165,169,173,177,181,185,189,193,198,202,206,210,214,218,222,226,230,234,238,242,247,251,255,259,263,267,271,275,279,283,287,292,296,300,304,308,312,316,320,324,328,332,336,341,345,349,353,357,361,365,369,373,378,386,395,403,411,419,427,435,444,452,460,468,476,484,493,501,509,517,525,533,542,550,558,566,574,582,591,599,607,615,623,631,640,648,656,664,672,681,689,697,705,713,721,730,738],
+    high:[[57500,8608,33.693],[32500,2226,25.525],[26500,1001,20.42],[24000,746,10.21]],top:28486},
+  2027:{kyuyoMin:57500,kyuyoTo:169444,kiso:51667,
+    heiFrom:10000,hei:[1,4,8,11,15,18,22,25,29,32,36,39,43,46,51,54,58,61,65,68,72,75,79,82,86,89,93,96,101,104,108,111,115,118,122,125,129,133,137,141,146,150,154,158,162,166,170,174,178,182,186,190,195,199,203,207,211,215,219,223,227,231,235,239,244,248,252,256,260,264,268,272,276,280,284,288,293,297,301,305,309,313,317,321,325,329,333,337,342,346,350,354,358,362,366,370,374,379,387,396,404,412,420,428,436,445,453,461,469,477,485,494,502,510,518,526,535,543,551,559,567,575,584,592,600,608,616,624,633,641,649,657,665,673,682,690,698,706,714,722],
+    high:[[58000,8720,33.693],[32500,2211,25.525],[26500,986,20.42],[24000,731,10.21]],top:28430}
+};
+const thisYear=new Date().getFullYear()>=2027?2027:2026;
+let payYear=thisYear;   // 保存しない（開き直すと今日の年に戻る）
+/* 月額表(甲欄)：電算機計算の特例 */
+function monthlyWithholding(taxableMonth,socialMonth,dep,year=payYear){
+  const y=TAX[year];
   const A=Math.max(0,Math.floor(taxableMonth-socialMonth));   // 社会保険料を引いた後の金額
-  const kyuyo=A<=158333?54167:A<=299999?Math.ceil(A*30/100+6667):A<=549999?Math.ceil(A*20/100+36667):A<=708330?Math.ceil(A*10/100+91667):162500;
-  const kiso=A<=2120833?48334:A<=2162499?40000:A<=2204166?26667:A<=2245833?13334:0;
+  const kyuyo=A<=y.kyuyoTo?y.kyuyoMin:A<=299999?Math.ceil(A*30/100+6667):A<=549999?Math.ceil(A*20/100+36667):A<=708330?Math.ceil(A*10/100+91667):162500;
+  const kiso=A<=2120833?y.kiso:A<=2162499?40000:A<=2204166?26667:A<=2245833?13334:0;
   const B=A-kyuyo-kiso-31667*dep;
   if(B<=0)return 0;
   const t=[[162500,5.105,0],[275000,10.210,8296],[579166,20.420,36374],[750000,23.483,54113],[1500000,33.693,130688],[3333333,40.840,237893],[Infinity,45.945,408061]];
   for(const [lim,r,d] of t) if(B<=lim) return Math.round((B*r/100-d)/10)*10;
 }
-/* 日額表(丙欄)：国税庁「令和8年分 源泉徴収税額表」。9,800円から24,000円まで100円きざみの税額 */
-const HEI=[1,5,8,12,15,19,22,26,29,33,36,40,43,47,51,55,58,62,65,69,72,76,79,83,86,90,93,98,101,105,108,112,115,119,122,126,129,133,136,140,144,149,153,157,161,165,169,173,177,181,185,189,193,198,202,206,210,214,218,222,226,230,234,238,242,247,251,255,259,263,267,271,275,279,283,287,292,296,300,304,308,312,316,320,324,328,332,336,341,345,349,353,357,361,365,369,373,378,386,395,403,411,419,427,435,444,452,460,468,476,484,493,501,509,517,525,533,542,550,558,566,574,582,591,599,607,615,623,631,640,648,656,664,672,681,689,697,705,713,721,730,738];
-function dailyWithholding(daily){   // daily＝交通費を除く日給から社会保険料（雇用保険）を引いた額
-  if(daily<9800)return 0;
-  if(daily<24000)return HEI[Math.floor((daily-9800)/100)];
-  const t=[[57500,8608,33.693],[32500,2226,25.525],[26500,1001,20.42],[24000,746,10.21]];
-  if(daily>116500)return Math.floor(28486+(daily-116500)*40.84/100);
-  for(const [from,base,r] of t) if(daily>=from) return Math.floor(base+(daily-from)*r/100);
+/* 日額表(丙欄)：24,000円未満は100円きざみの表、以上は区分ごとの率を加算 */
+function dailyWithholding(daily,year=payYear){   // daily＝交通費を除く日給から社会保険料（雇用保険）を引いた額
+  const y=TAX[year];
+  if(daily<y.heiFrom)return 0;
+  if(daily<24000)return y.hei[Math.floor((daily-y.heiFrom)/100)];
+  if(daily>116500)return Math.floor(y.top+(daily-116500)*40.84/100);
+  for(const [from,base,r] of y.high) if(daily>=from) return Math.floor(base+(daily-from)*r/100);
 }
 
 const isEmpty=s=>!(s.rate!==""||s.hours!==""||s.days!==""||s.fare!=="");
@@ -935,6 +953,9 @@ $("clearAll").addEventListener("click",()=>{
 /* 初期化 */
 load();
 bindMode();
+function showYear(){$("yearSeg").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.v===payYear)))}
+$("yearSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(b){payYear=+b.dataset.v;showYear();render()}});
+showYear();
 IDS.forEach(i=>$(i).addEventListener("input",render));
 buildSites();render();
 })();
